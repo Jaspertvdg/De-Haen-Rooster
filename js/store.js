@@ -259,6 +259,14 @@ export function dayEntries(date) {
   for (const r of db.unavailability) if (r.status === ST.OK && r.dates.includes(date)) list.push(derivedUnav(r, date));
   return list.sort(byStart);
 }
+/** Alle regels van een periode (van t/m tot), per dag; voor de week- en maandweergave. */
+export function rangeEntries(from, to) {
+  const map = new Map();
+  const push = (e) => { if (!map.has(e.date)) map.set(e.date, []); map.get(e.date).push(e); };
+  for (const s of db.shifts) if (s.date >= from && s.date <= to) push(s);
+  for (const r of db.unavailability) if (r.status === ST.OK) for (const d of r.dates) if (d >= from && d <= to) push(derivedUnav(r, d));
+  return map;
+}
 /** Alle eigen regels (zonder agenda), chronologisch. */
 export function entriesOfUser(userId) {
   const list = db.shifts.filter((s) => s.userId === userId && s.type !== 'agenda');

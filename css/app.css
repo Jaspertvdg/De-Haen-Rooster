@@ -318,3 +318,36 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .unlinked h2 { font-size: 15px; margin-bottom: 4px; }
 .unlinked ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
 .unlinked li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+
+/* ---------- Rooster: week en maand ---------- */
+.roster-tools { display: flex; justify-content: flex-end; margin: -2px 0 6px; }
+.chip-toggle { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #CFCFD6; background: #fff; font-size: 13px; font-weight: 600; color: var(--muted); }
+.chip-toggle[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+.week-day { margin-bottom: 12px; }
+.week-head { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 2px 6px; background: none; border: 0; text-align: left; color: var(--text); align-items: center; }
+.week-head h3 { font-size: 15px; font-weight: 700; flex: 1; }
+.week-head .rel { font-size: 13px; color: var(--muted); }
+.week-head .ico { color: var(--muted); }
+.week-day.is-today .week-head h3, .week-day.is-today .week-head .rel { color: var(--red); }
+.mini-list { display: flex; flex-direction: column; gap: 4px; }
+.mini { display: flex; align-items: stretch; gap: 8px; width: 100%; text-align: left; background: #fff; border: 0; border-radius: 8px; padding: 0 10px 0 0; min-height: 36px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); overflow: hidden; }
+.mini-bar { width: 5px; background: var(--c); flex: none; }
+.mini-text { padding: 7px 0; font-size: 14px; overflow-wrap: anywhere; }
+.mini.mine { box-shadow: inset 0 0 0 1.5px var(--red), 0 1px 2px rgba(0, 0, 0, .06); }
+.week-empty { color: var(--muted); font-size: 13px; padding: 4px 2px 0; }
+.m-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.m-dow { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; padding: 4px 0; }
+.m-cell { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-height: 66px; padding: 4px 3px; background: #fff; border: 0; border-radius: 8px; text-align: left; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+.m-cell.other { background: rgba(255, 255, 255, .55); }
+.m-cell.other .m-num { color: #A4A4AE; }
+.m-cell.is-today { box-shadow: inset 0 0 0 2px var(--red); }
+.m-cell.is-sel .m-num { background: var(--dark); color: #fff; }
+.m-num { align-self: flex-start; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px; font-size: 13px; font-weight: 700; line-height: 22px; text-align: center; }
+.m-cell.is-today .m-num { background: var(--red); color: #fff; }
+.m-pills { display: flex; flex-wrap: wrap; gap: 2px; }
+.m-pill { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 9px; background: var(--c); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
+.m-pill[title="Agenda"], .m-pill[title="Beschikbaar"], .m-pill[title="Bediening"], .m-pill[title="Spoelkeuken"] { color: #1d1d22; }
+.m-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.m-leg { display: inline-flex; align-items: center; gap: 5px; }
+.m-hint { margin-top: 10px; }
+@media (min-width: 640px) { .m-cell { min-height: 88px; padding: 6px; } .m-pill { min-width: 20px; height: 20px; font-size: 12px; } }

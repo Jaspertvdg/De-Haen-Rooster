@@ -105,6 +105,7 @@ assets/                     logo + app-iconen
 ## Gedragsregels
 
 - **Uren**: voorgevuld met het rooster; medewerkers kunnen een onbetaalde **pauze** invullen (wordt van de werktijd afgetrokken). Begin- en eindtijd gelijk aan het rooster → automatisch goedgekeurd (instelling voor de manager: Goedkeuringen → Uren; de pauze telt niet mee voor die vergelijking); afwijking → ter goedkeuring.
+- **Rooster**: schakelaar **Dag | Week | Maand**. Week = alle 7 dagen onder elkaar met compacte regels; Maand = kalender met per dag het aantal diensten per afdeling (kleur). Tikken op een dag opent die dag. "Alleen mijn diensten" filtert alle drie de weergaven; weergave en filter worden per apparaat onthouden.
 - **Tot sluit**: de manager kan bij een dienst "Tot sluit" kiezen in plaats van een eindtijd ("17:00 - sluit"). De medewerker vult daarna zelf de eindtijd in bij de uren; die gaat altijd ter goedkeuring naar de manager.
 - **Ruilen**: Aangeboden → Geaccepteerd door collega → Goedgekeurd/Afgewezen. Het rooster wordt pas bij goedkeuring door de manager aangepast.
 - **Waarschuwing**: een manager die iemand inroostert op een (goedgekeurde) onbeschikbare dag of tijd krijgt een waarschuwing en kan bewust doorgaan.
