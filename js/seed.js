@@ -2,7 +2,7 @@
 import { uid, today, addDays, parse, toMin, fromMin, fmtLong } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 const PASSWORD = 'dehaen';
 const MIN = 60000;
 
@@ -14,29 +14,29 @@ const STAFF = [
   ['Alec', 'medewerker', 'spoelkeuken'], ['Lize', 'medewerker', 'spoelkeuken'],
 ];
 
-// weekdag (0 = zondag) → [type, naam, start, eind, pauze]
+// weekdag (0 = zondag) → [type, naam, start, eind]
 const ROTA = {
-  1: [['improductief', 'Nils', '09:00', '13:00', 0], ['improductief', 'Anita', '10:00', '12:00', 0]],
-  2: [['bediening', 'Anita', '17:00', '22:00', 0], ['bediening', 'Benine', '17:00', '22:00', 0], ['bediening', 'Lucas', '17:00', '22:00', 0],
-      ['keuken', 'Nils', '15:00', '22:00', 30], ['keuken', 'Tom', '16:00', '22:00', 30],
-      ['spoelkeuken', 'Alec', '17:00', '22:00', 0]],
-  3: [['bediening', 'Dana', '17:00', '22:00', 0], ['bediening', 'Fay', '17:00', '22:00', 0], ['bediening', 'Lucas', '17:00', '22:00', 0],
-      ['keuken', 'Tom', '15:00', '22:00', 30], ['keuken', 'Nils', '17:00', '22:00', 0],
-      ['spoelkeuken', 'Lize', '17:00', '22:00', 0]],
-  4: [['bediening', 'Jasper', '17:00', '23:00', 30], ['bediening', 'Romy', '17:00', '22:00', 0], ['bediening', 'Ivone', '17:30', '22:00', 0], ['bediening', 'Ole', '17:00', '22:00', 0],
-      ['keuken', 'Nils', '15:00', '22:00', 30], ['keuken', 'Tom', '16:00', '22:00', 30],
-      ['spoelkeuken', 'Alec', '17:00', '22:00', 0]],
-  5: [['bediening', 'Bram', '16:30', '23:30', 30], ['bediening', 'Zoe', '17:00', '23:00', 30], ['bediening', 'Sharon', '17:00', '22:00', 0], ['bediening', 'Kate', '17:00', '22:00', 0],
-      ['bediening', 'Anita', '17:00', '22:00', 0], ['bediening', 'Lucas', '17:00', '23:00', 30],
-      ['keuken', 'Nils', '15:00', '23:00', 30], ['keuken', 'Tom', '16:00', '23:00', 30],
-      ['spoelkeuken', 'Lize', '17:00', '23:00', 30], ['spoelkeuken', 'Alec', '18:00', '23:00', 0]],
-  6: [['bediening', 'Benine', '16:30', '23:30', 30], ['bediening', 'Bjorn', '16:30', '23:30', 30], ['bediening', 'Dana', '17:00', '23:00', 30],
-      ['bediening', 'Fay', '17:00', '22:00', 0], ['bediening', 'Lucas', '17:00', '22:00', 0], ['bediening', 'Romy', '17:00', '23:00', 30],
-      ['keuken', 'Nils', '15:00', '23:00', 30], ['keuken', 'Tom', '15:00', '23:00', 30],
-      ['spoelkeuken', 'Alec', '17:00', '23:00', 30], ['spoelkeuken', 'Lize', '18:00', '23:00', 0]],
-  0: [['bediening', 'Ivone', '11:30', '19:00', 30], ['bediening', 'Ole', '12:00', '19:00', 30], ['bediening', 'Bram', '12:00', '19:00', 30],
-      ['keuken', 'Tom', '11:00', '19:00', 30], ['keuken', 'Nils', '11:30', '19:00', 30],
-      ['spoelkeuken', 'Lize', '11:30', '19:00', 30]],
+  1: [['improductief', 'Nils', '09:00', '13:00'], ['improductief', 'Anita', '10:00', '12:00']],
+  2: [['bediening', 'Anita', '17:00', '22:00'], ['bediening', 'Benine', '17:00', '22:00'], ['bediening', 'Lucas', '17:00', '22:00'],
+      ['keuken', 'Nils', '15:00', '22:00'], ['keuken', 'Tom', '16:00', '22:00'],
+      ['spoelkeuken', 'Alec', '17:00', '22:00']],
+  3: [['bediening', 'Dana', '17:00', '22:00'], ['bediening', 'Fay', '17:00', '22:00'], ['bediening', 'Lucas', '17:00', '22:00'],
+      ['keuken', 'Tom', '15:00', '22:00'], ['keuken', 'Nils', '17:00', '22:00'],
+      ['spoelkeuken', 'Lize', '17:00', '22:00']],
+  4: [['bediening', 'Jasper', '17:00', '23:00'], ['bediening', 'Romy', '17:00', '22:00'], ['bediening', 'Ivone', '17:30', '22:00'], ['bediening', 'Ole', '17:00', '22:00'],
+      ['keuken', 'Nils', '15:00', '22:00'], ['keuken', 'Tom', '16:00', '22:00'],
+      ['spoelkeuken', 'Alec', '17:00', '22:00']],
+  5: [['bediening', 'Bram', '16:30', '23:30'], ['bediening', 'Zoe', '17:00', '23:00'], ['bediening', 'Sharon', '17:00', '22:00'], ['bediening', 'Kate', '17:00', '22:00'],
+      ['bediening', 'Anita', '17:00', '22:00'], ['bediening', 'Lucas', '17:00', '23:00'],
+      ['keuken', 'Nils', '15:00', '23:00'], ['keuken', 'Tom', '16:00', '23:00'],
+      ['spoelkeuken', 'Lize', '17:00', '23:00'], ['spoelkeuken', 'Alec', '18:00', '23:00']],
+  6: [['bediening', 'Benine', '16:30', '23:30'], ['bediening', 'Bjorn', '16:30', '23:30'], ['bediening', 'Dana', '17:00', '23:00'],
+      ['bediening', 'Fay', '17:00', '22:00'], ['bediening', 'Lucas', '17:00', '22:00'], ['bediening', 'Romy', '17:00', '23:00'],
+      ['keuken', 'Nils', '15:00', '23:00'], ['keuken', 'Tom', '15:00', '23:00'],
+      ['spoelkeuken', 'Alec', '17:00', '23:00'], ['spoelkeuken', 'Lize', '18:00', '23:00']],
+  0: [['bediening', 'Ivone', '11:30', '19:00'], ['bediening', 'Ole', '12:00', '19:00'], ['bediening', 'Bram', '12:00', '19:00'],
+      ['keuken', 'Tom', '11:00', '19:00'], ['keuken', 'Nils', '11:30', '19:00'],
+      ['spoelkeuken', 'Lize', '11:30', '19:00']],
 };
 
 const AGENDA = { '-8': 'Fotoshoot nieuwe menukaart', '-1': 'Linda Mario kaarten Nijkerk', '3': 'Bedrijfsdiner Van Dijk (40 personen)', '6': 'Wijnproeverij met leverancier', '12': 'Kerstdiner Rotary (60 personen)' };
@@ -51,10 +51,10 @@ export function seed() {
   for (let off = -14; off <= 14; off++) {
     const date = at(off);
     const dow = parse(date).getDay();
-    for (const [type, name, start, end, brk] of ROTA[dow] || []) {
-      shifts.push({ id: uid(), date, type, userId: byName(name).id, start, end, brk, note: '', allDay: false, description: '' });
+    for (const [type, name, start, end] of ROTA[dow] || []) {
+      shifts.push({ id: uid(), date, type, userId: byName(name).id, start, end, note: '', allDay: false, description: '' });
     }
-    if (AGENDA[off]) shifts.push({ id: uid(), date, type: 'agenda', userId: null, start: '', end: '', brk: 0, note: '', allDay: true, description: AGENDA[off] });
+    if (AGENDA[off]) shifts.push({ id: uid(), date, type: 'agenda', userId: null, start: '', end: '', note: '', allDay: true, description: AGENDA[off] });
   }
 
   const offsetOf = (s) => Math.round((parse(s.date) - parse(t)) / 86400000);
@@ -100,7 +100,7 @@ export function seed() {
     if (off >= 0 || off < -7 || !WORK_TYPES.includes(s.type)) continue;
     const k = s.userId + s.date;
     if (seen.has(k)) continue; seen.add(k);
-    const e = { id: uid(), userId: s.userId, date: s.date, start: s.start, end: s.end, brk: s.brk, status: ST.OK, auto: true, submittedAt: now - Math.abs(off) * 86400000, decidedAt: now - Math.abs(off) * 86400000, decidedBy: null, managerNote: '' };
+    const e = { id: uid(), userId: s.userId, date: s.date, start: s.start, end: s.end, status: ST.OK, auto: true, submittedAt: now - Math.abs(off) * 86400000, decidedAt: now - Math.abs(off) * 86400000, decidedBy: null, managerNote: '' };
     if (off === -1 && s.userId === byName('Lucas').id) Object.assign(e, { end: fromMin(toMin(s.end) + 30), status: ST.WACHT, auto: false, decidedAt: null });
     if (off === -1 && s.userId === byName('Benine').id) Object.assign(e, { end: '00:00', status: ST.WACHT, auto: false, decidedAt: null });
     entries.push(e);

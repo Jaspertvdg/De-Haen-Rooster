@@ -89,7 +89,7 @@ export const shift = (id) => db.shifts.find((s) => s.id === id);
 export const byStart = (a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || toMin(a.start || '00:00') - toMin(b.start || '00:00') || userName(a.userId).localeCompare(userName(b.userId), 'nl');
 
 function derivedUnav(r, date) {
-  return { id: `onb:${r.id}:${date}`, derived: true, unavId: r.id, type: 'onbeschikbaar', date, userId: r.userId, allDay: r.allDay, start: r.start, end: r.end, brk: 0, note: r.reason || '', description: '' };
+  return { id: `onb:${r.id}:${date}`, derived: true, unavId: r.id, type: 'onbeschikbaar', date, userId: r.userId, allDay: r.allDay, start: r.start, end: r.end, note: r.reason || '', description: '' };
 }
 /** Dienst op id; ook de afgeleide onbeschikbaarheids-regels ("onb:<id>:<datum>"). */
 export function entryById(id) {
@@ -136,7 +136,6 @@ export function saveShift(data) {
   Object.assign(s, {
     date: data.date, type: data.type, userId: data.type === 'agenda' ? null : data.userId,
     start: data.allDay ? '' : data.start, end: data.allDay ? '' : data.end,
-    brk: data.type === 'agenda' || data.type === 'beschikbaar' || data.type === 'onbeschikbaar' ? 0 : Number(data.brk) || 0,
     allDay: !!data.allDay, note: (data.note || '').trim(), description: (data.description || '').trim(),
   });
   if (isNew) db.shifts.push(s);
@@ -244,22 +243,21 @@ export function decideSwap(id, approve, note) {
 // ---------- Uren ----------
 export const entryFor = (userId, date) => db.entries.find((e) => e.userId === userId && e.date === date);
 export const entriesBetween = (userId, from, to) => db.entries.filter((e) => e.userId === userId && e.date >= from && e.date <= to);
-/** Geroosterde tijden van een dag (meerdere diensten → één blok, gaten tellen als pauze). */
+/** Geroosterde tijden van een dag (meerdere diensten → één blok van eerste begin tot laatste eind). */
 export function scheduleFor(userId, date) {
   const sh = db.shifts.filter((s) => s.userId === userId && s.date === date && WORK_TYPES.includes(s.type) && !s.allDay).sort(byStart);
   if (!sh.length) return null;
   const first = toMin(sh[0].start);
   const last = Math.max(...sh.map((s) => toMin(s.start) + span(s.start, s.end)));
-  const net = sh.reduce((a, s) => a + netMinutes(s.start, s.end, s.brk), 0);
-  return { start: sh[0].start, end: fromMin(last), brk: last - first - net, net, shifts: sh };
+  return { start: sh[0].start, end: fromMin(last), net: last - first, shifts: sh };
 }
-export function saveEntry({ userId, date, start, end, brk }) {
+export function saveEntry({ userId, date, start, end }) {
   const sched = scheduleFor(userId, date);
-  const same = !!sched && sched.start === start && sched.end === end && sched.brk === brk;
+  const same = !!sched && sched.start === start && sched.end === end;
   const auto = same && db.settings.autoApproveHours;
   let e = entryFor(userId, date);
   if (!e) { e = { id: uid(), userId, date }; db.entries.push(e); }
-  Object.assign(e, { start, end, brk, status: auto ? ST.OK : ST.WACHT, auto, submittedAt: Date.now(), decidedAt: auto ? Date.now() : null, decidedBy: null, managerNote: '' });
+  Object.assign(e, { start, end, status: auto ? ST.OK : ST.WACHT, auto, submittedAt: Date.now(), decidedAt: auto ? Date.now() : null, decidedBy: null, managerNote: '' });
   if (!auto) notifyManagers(`${userName(userId)} heeft uren ingevoerd voor ${fmtLong(date)}${sched ? ' die afwijken van het rooster' : ' zonder ingeroosterde dienst'}.`, '#/goedkeuringen/uren');
   commit();
   return e;

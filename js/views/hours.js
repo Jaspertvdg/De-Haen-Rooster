@@ -23,11 +23,11 @@ function dayRow(date, me) {
   const future = date > today();
   const d = parse(date);
   const sub = [];
-  if (sched) sub.push(`<span class="muted">Rooster ${fmtRange(sched.start, sched.end)}${sched.brk ? ` · pauze ${sched.brk}` : ''}</span>`);
+  if (sched) sub.push(`<span class="muted">Rooster ${fmtRange(sched.start, sched.end)}</span>`);
   let right = '';
   if (e) {
-    sub.push(`<span>Gewerkt ${fmtRange(e.start, e.end)}${e.brk ? ` · pauze ${e.brk}` : ''}</span>`);
-    right = `<strong>${fmtHours(netMinutes(e.start, e.end, e.brk))}</strong>${statusChip(e.status)}`;
+    sub.push(`<span>Gewerkt ${fmtRange(e.start, e.end)}</span>`);
+    right = `<strong>${fmtHours(netMinutes(e.start, e.end))}</strong>${statusChip(e.status)}`;
     if (e.status === ST.NEE && e.managerNote) sub.push(`<span class="req-sub">${esc(e.managerNote)}</span>`);
   } else if (sched) {
     right = future ? `<span class="muted">${fmtHours(sched.net)}</span>` : `<span class="todo">Nog invullen</span>`;
@@ -53,7 +53,7 @@ export default {
       planned += store.scheduleFor(me.id, d)?.net || 0;
       const e = store.entryFor(me.id, d);
       if (!e) continue;
-      const n = netMinutes(e.start, e.end, e.brk);
+      const n = netMinutes(e.start, e.end);
       if (e.status === ST.OK) worked += n; else if (e.status === ST.WACHT) pending += n;
     }
     const rows = dates.filter((d) => mode === 'week' || store.scheduleFor(me.id, d) || store.entryFor(me.id, d));
@@ -85,19 +85,18 @@ export function openEntryForm(date) {
   if (date > today()) { toast('Je kunt geen uren invoeren voor een dag in de toekomst.', 'error'); return; }
   const sched = store.scheduleFor(me.id, date);
   const existing = store.entryFor(me.id, date);
-  const init = existing || sched || { start: '', end: '', brk: 0 };
+  const init = existing || sched || { start: '', end: '' };
   const m = openModal({
     title: 'Uren invoeren',
     confirm: { label: 'Bewaar', onClick: () => { save(); return false; } },
     body: `<div class="sf">
       <div class="date-static">${fmtLong(date)}</div>
-      ${sched ? `<p class="muted small">Rooster: ${fmtRange(sched.start, sched.end)}${sched.brk ? ` · pauze ${sched.brk} min` : ''}. De geroosterde tijden zijn alvast ingevuld.</p>` : '<p class="muted small">Op deze dag sta je niet ingeroosterd.</p>'}
+      ${sched ? `<p class="muted small">Rooster: ${fmtRange(sched.start, sched.end)}. De geroosterde tijden zijn alvast ingevuld.</p>` : '<p class="muted small">Op deze dag sta je niet ingeroosterd.</p>'}
       ${existing?.status === ST.NEE ? alertBox(`Afgewezen${existing.managerNote ? `: ${esc(existing.managerNote)}` : ''}. Pas de uren aan en verstuur opnieuw.`, 'warn') : ''}
       <div class="row2">
         ${field('Begintijd', `<input type="time" id="he-start" step="300" value="${init.start}">`, { id: 'he-start' })}
         ${field('Eindtijd', `<input type="time" id="he-end" step="300" value="${init.end}">`, { id: 'he-end' })}
       </div>
-      ${field('Pauze', `<div class="suffix"><input type="number" id="he-brk" min="0" max="480" step="5" inputmode="numeric" value="${init.brk}"><span>min</span></div>`, { id: 'he-brk' })}
       <div id="he-total" class="total-line" aria-live="polite"></div>
       <div id="he-note" aria-live="polite"></div>
       <div id="he-error" class="form-error" role="alert"></div>
@@ -105,12 +104,12 @@ export function openEntryForm(date) {
     </div>`,
   });
   const $ = m.$;
-  const vals = () => ({ start: $('#he-start').value, end: $('#he-end').value, brk: Math.max(0, Math.round(Number($('#he-brk').value) || 0)) });
+  const vals = () => ({ start: $('#he-start').value, end: $('#he-end').value });
   function update() {
     const v = vals();
     if (!v.start || !v.end) { $('#he-total').textContent = ''; $('#he-note').innerHTML = ''; return; }
-    $('#he-total').innerHTML = `Totaal: <strong>${fmtHours(netMinutes(v.start, v.end, v.brk))}</strong>`;
-    const same = sched && sched.start === v.start && sched.end === v.end && sched.brk === v.brk;
+    $('#he-total').innerHTML = `Totaal: <strong>${fmtHours(netMinutes(v.start, v.end))}</strong>`;
+    const same = sched && sched.start === v.start && sched.end === v.end;
     $('#he-note').innerHTML = same && store.settings().autoApproveHours
       ? alertBox('Gelijk aan het rooster: wordt automatisch goedgekeurd.', 'ok')
       : alertBox(same ? 'De bedrijfsmanager keurt alle uren handmatig goed.' : 'Wijkt af van het rooster: gaat ter goedkeuring naar de bedrijfsmanager.', 'info');
@@ -127,7 +126,6 @@ export function openEntryForm(date) {
     const err = (t) => { $('#he-error').textContent = t; };
     if (!v.start || !v.end) return err('Vul een begin- en eindtijd in.');
     if (v.start === v.end) return err('Begin- en eindtijd mogen niet gelijk zijn.');
-    if (v.brk >= span(v.start, v.end)) return err('De pauze is langer dan de dienst.');
     const e = store.saveEntry({ userId: me.id, date, ...v });
     toast(e.status === ST.OK ? 'Uren opgeslagen en goedgekeurd' : 'Uren verstuurd ter goedkeuring', 'ok');
     m.close(true);

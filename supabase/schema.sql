@@ -20,7 +20,6 @@ create table shifts (
   date        date not null,
   start_time  time,
   end_time    time,
-  break_min   int  not null default 0 check (break_min >= 0),
   type        shift_type not null,
   user_id     uuid references profiles(id) on delete cascade,   -- null bij agenda
   all_day     boolean not null default false,
@@ -66,7 +65,6 @@ create table time_entries (
   date          date not null,
   start_time    time not null,
   end_time      time not null,
-  break_min     int  not null default 0,
   status        request_status not null default 'in_afwachting',
   auto_approved boolean not null default false,
   submitted_at  timestamptz not null default now(),

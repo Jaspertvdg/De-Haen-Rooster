@@ -8,7 +8,7 @@ export function openShiftForm({ date, shiftId = null }) {
   const editing = shiftId ? store.shift(shiftId) : null;
   const st = {
     date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '',
-    start: editing?.start || '17:00', end: editing?.end || '22:00', brk: editing ? editing.brk : 30,
+    start: editing?.start || '17:00', end: editing?.end || '22:00',
     note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '',
   };
 
@@ -50,7 +50,6 @@ export function openShiftForm({ date, shiftId = null }) {
     const box = $('#sf-fields');
     if (!st.type) { box.innerHTML = ''; return; }
     const agenda = st.type === 'agenda';
-    const showBreak = WORK_TYPES.includes(st.type);
     const times = `<div class="row2">
         ${field('Begintijd', `<input type="time" id="sf-start" step="300" value="${st.start}">`, { id: 'sf-start' })}
         ${field('Eindtijd', `<input type="time" id="sf-end" step="300" value="${st.end}">`, { id: 'sf-end' })}
@@ -61,7 +60,6 @@ export function openShiftForm({ date, shiftId = null }) {
       ${agenda || st.type === 'beschikbaar' || st.type === 'onbeschikbaar' ? allDay : ''}
       ${agenda ? field('Omschrijving', `<input type="text" id="sf-desc" maxlength="120" placeholder="Bijv. Bedrijfsdiner Van Dijk" value="${esc(st.description)}">`, { id: 'sf-desc' }) : ''}
       <div id="sf-times"${st.allDay && (agenda || st.type === 'beschikbaar' || st.type === 'onbeschikbaar') ? ' hidden' : ''}>${times}</div>
-      ${showBreak ? field('Pauze', `<div class="suffix"><input type="number" id="sf-brk" min="0" max="480" step="5" inputmode="numeric" value="${st.brk}"><span>min</span></div>`, { id: 'sf-brk' }) : ''}
       ${field('Notitie (optioneel)', `<textarea id="sf-note" rows="2" maxlength="300" placeholder="Bijv. sleutel ophalen bij Michel">${esc(st.note)}</textarea>`, { id: 'sf-note' })}
       <div id="sf-warn" aria-live="polite"></div>
       <div id="sf-error" class="form-error" role="alert"></div>
@@ -74,7 +72,6 @@ export function openShiftForm({ date, shiftId = null }) {
     const g = (id) => $(id);
     if (g('#sf-user')) st.userId = g('#sf-user').value;
     if (g('#sf-start')) { st.start = g('#sf-start').value; st.end = g('#sf-end').value; }
-    if (g('#sf-brk')) st.brk = g('#sf-brk').value;
     if (g('#sf-note')) st.note = g('#sf-note').value;
     if (g('#sf-desc')) st.description = g('#sf-desc').value;
     if (g('#sf-allday')) st.allDay = g('#sf-allday').checked;
@@ -133,14 +130,12 @@ export function openShiftForm({ date, shiftId = null }) {
       if (!st.start || !st.end) return showError('Vul een begin- en eindtijd in.');
       if (st.start === st.end) return showError('Begin- en eindtijd mogen niet gelijk zijn.');
     }
-    const brk = Number(st.brk) || 0;
-    if (brk < 0 || brk > 480) return showError('De pauze moet tussen 0 en 480 minuten zijn.');
     const w = conflictsText();
     if (w.length) {
       const ok = await confirmDialog({ title: 'Let op', message: `${w.join(' ')} Toch opslaan?`, confirm: 'Toch opslaan' });
       if (!ok) return;
     }
-    store.saveShift({ id: editing?.id, date: st.date, type: st.type, userId: st.userId, start: st.start, end: st.end, brk, note: st.note, allDay: st.allDay, description: st.description });
+    store.saveShift({ id: editing?.id, date: st.date, type: st.type, userId: st.userId, start: st.start, end: st.end, note: st.note, allDay: st.allDay, description: st.description });
     toast(editing ? 'Dienst gewijzigd' : `Dienst toegevoegd op ${fmtDM(st.date)}`, 'ok');
     m.close(true);
   }

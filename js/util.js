@@ -63,7 +63,7 @@ export const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h 
 export const fromMin = (n) => { n = ((n % 1440) + 1440) % 1440; return `${pad(Math.floor(n / 60))}:${pad(n % 60)}`; };
 /** Duur in minuten; een eindtijd <= begintijd telt als na middernacht. */
 export const span = (start, end) => { let d = toMin(end) - toMin(start); if (d <= 0) d += 1440; return d; };
-export const netMinutes = (start, end, brk = 0) => Math.max(0, span(start, end) - (Number(brk) || 0));
+export const netMinutes = (start, end) => span(start, end);
 /** 450 → "7:30 u" */
 export const fmtHours = (min) => { const sign = min < 0 ? '-' : ''; min = Math.abs(Math.round(min)); return `${sign}${Math.floor(min / 60)}:${pad(min % 60)} u`; };
 export const fmtRange = (start, end) => `${start} - ${end}`;

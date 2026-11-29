@@ -1,5 +1,5 @@
 // Service worker: app-shell offline beschikbaar. Verhoog CACHE bij elke release.
-const CACHE = 'rooster-de-haen-v2';
+const CACHE = 'rooster-de-haen-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/seed.js', 'js/util.js', 'js/ui.js', 'js/constants.js',

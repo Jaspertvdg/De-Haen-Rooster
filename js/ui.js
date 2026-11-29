@@ -39,7 +39,6 @@ export function shiftCard(s, { showType = false, you = null } = {}) {
     : `<span class="shift-time">${tijd}</span> <span class="shift-name">${esc(store.userName(s.userId))}</span>`;
   const meta = [];
   if (showType) meta.push(t.label);
-  if (s.brk) meta.push(`pauze ${s.brk} min`);
   if (s.note) meta.push(esc(s.note));
   const swap = s.derived ? null : store.swapFor(s.id);
   const badges = [];

@@ -19,8 +19,7 @@ export function openShiftDetail(id) {
     ['Datum', fmtLong(s.date)],
     ['Tijd', s.allDay ? 'Hele dag' : fmtRange(s.start, s.end)],
     s.type === 'agenda' ? ['Omschrijving', esc(s.description)] : ['Medewerker', esc(store.userName(s.userId))],
-    work ? ['Pauze', s.brk ? `${s.brk} min` : 'Geen'] : null,
-    work && !s.allDay ? ['Werktijd', fmtHours(netMinutes(s.start, s.end, s.brk))] : null,
+    work && !s.allDay ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
     s.note ? [s.derived ? 'Reden' : 'Notitie', esc(s.note)] : null,
     swap ? ['Ruil', `${SWAP_LABEL[swap.status]}${swap.toUser ? ` (${esc(store.userName(swap.toUser))})` : ' (open aanbod)'}`] : null,
   ].filter(Boolean);
