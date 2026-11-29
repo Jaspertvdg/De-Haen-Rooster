@@ -1,0 +1,159 @@
+// Nieuwe dienst / dienst wijzigen (alleen bedrijfsmanager)
+import * as store from '../store.js';
+import { esc, fmtLong, fmtDM } from '../util.js';
+import { TYPES, TYPE_ORDER, WORK_TYPES, HINT_TEXT, DEPTS } from '../constants.js';
+import { openModal, confirmDialog, toast, field, alertBox, icon } from '../ui.js';
+
+export function openShiftForm({ date, shiftId = null }) {
+  const editing = shiftId ? store.shift(shiftId) : null;
+  const st = {
+    date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '',
+    start: editing?.start || '17:00', end: editing?.end || '22:00', brk: editing ? editing.brk : 30,
+    note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '',
+  };
+
+  const typeRow = (k, selected) => `<button type="button" class="type-row${selected ? ' sel' : ''}" style="--c:${TYPES[k].color}" data-type="${k}" aria-pressed="${selected}">
+      <span class="type-bar"></span>
+      <span class="type-text"><span class="type-name">${TYPES[k].label}</span><span class="type-hint">${HINT_TEXT}</span></span>
+      ${selected ? `<span class="type-change">Wijzig</span>` : ''}
+    </button>`;
+
+  const m = openModal({
+    title: editing ? 'Dienst wijzigen' : 'Nieuwe dienst',
+    confirm: { label: 'Bewaar', onClick: () => { save(); return false; } },
+    body: `<div class="sf">
+      <label class="date-pick"><span id="sf-date" class="date-pick-label">${fmtLong(st.date)}</span>
+        <span class="date-pick-sub">Datum wijzigen</span>
+        <input type="date" id="sf-date-input" value="${st.date}" aria-label="Datum"></label>
+      <div id="sf-types" class="type-list" role="group" aria-label="Type"></div>
+      <div id="sf-fields"></div>
+    </div>`,
+  });
+
+  const $ = m.$;
+  const isShiftLike = () => st.type && st.type !== 'agenda';
+
+  function renderTypes() {
+    const box = $('#sf-types');
+    box.innerHTML = st.type ? typeRow(st.type, true) : TYPE_ORDER.map((k) => typeRow(k, false)).join('');
+  }
+
+  function employeeOptions() {
+    const groups = [...Object.entries(DEPTS), [null, 'Management']];
+    return `<option value="">Kies een medewerker…</option>` + groups.map(([d, label]) => {
+      const list = store.users().filter((u) => (u.dept || null) === d);
+      return list.length ? `<optgroup label="${label}">${list.map((u) => `<option value="${u.id}"${u.id === st.userId ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+  }
+
+  function renderFields() {
+    const box = $('#sf-fields');
+    if (!st.type) { box.innerHTML = ''; return; }
+    const agenda = st.type === 'agenda';
+    const showBreak = WORK_TYPES.includes(st.type);
+    const times = `<div class="row2">
+        ${field('Begintijd', `<input type="time" id="sf-start" step="300" value="${st.start}">`, { id: 'sf-start' })}
+        ${field('Eindtijd', `<input type="time" id="sf-end" step="300" value="${st.end}">`, { id: 'sf-end' })}
+      </div>`;
+    const allDay = `<label class="switch-row"><span>Hele dag</span><input type="checkbox" id="sf-allday" class="switch" ${st.allDay ? 'checked' : ''}></label>`;
+    box.innerHTML = `
+      ${agenda ? '' : field('Medewerker', `<select id="sf-user">${employeeOptions()}</select>`, { id: 'sf-user' })}
+      ${agenda || st.type === 'beschikbaar' || st.type === 'onbeschikbaar' ? allDay : ''}
+      ${agenda ? field('Omschrijving', `<input type="text" id="sf-desc" maxlength="120" placeholder="Bijv. Bedrijfsdiner Van Dijk" value="${esc(st.description)}">`, { id: 'sf-desc' }) : ''}
+      <div id="sf-times"${st.allDay && (agenda || st.type === 'beschikbaar' || st.type === 'onbeschikbaar') ? ' hidden' : ''}>${times}</div>
+      ${showBreak ? field('Pauze', `<div class="suffix"><input type="number" id="sf-brk" min="0" max="480" step="5" inputmode="numeric" value="${st.brk}"><span>min</span></div>`, { id: 'sf-brk' }) : ''}
+      ${field('Notitie (optioneel)', `<textarea id="sf-note" rows="2" maxlength="300" placeholder="Bijv. sleutel ophalen bij Michel">${esc(st.note)}</textarea>`, { id: 'sf-note' })}
+      <div id="sf-warn" aria-live="polite"></div>
+      <div id="sf-error" class="form-error" role="alert"></div>
+      ${editing ? `<button type="button" class="btn btn-danger-outline btn-block" id="sf-delete">Dienst verwijderen</button>` : ''}`;
+    $('#sf-delete')?.addEventListener('click', remove);
+    updateWarn();
+  }
+
+  function read() {
+    const g = (id) => $(id);
+    if (g('#sf-user')) st.userId = g('#sf-user').value;
+    if (g('#sf-start')) { st.start = g('#sf-start').value; st.end = g('#sf-end').value; }
+    if (g('#sf-brk')) st.brk = g('#sf-brk').value;
+    if (g('#sf-note')) st.note = g('#sf-note').value;
+    if (g('#sf-desc')) st.description = g('#sf-desc').value;
+    if (g('#sf-allday')) st.allDay = g('#sf-allday').checked;
+  }
+
+  function conflictsText() {
+    if (!isShiftLike() || !st.userId || (!st.allDay && (!st.start || !st.end))) return [];
+    const out = [];
+    const start = st.allDay ? '00:00' : st.start, end = st.allDay ? '23:59' : st.end;
+    if (WORK_TYPES.includes(st.type)) {
+      const c = store.unavailabilityConflicts(st.userId, st.date, start, end, editing?.id);
+      if (c.length) out.push(`${store.userName(st.userId)} is op ${fmtLong(st.date)} onbeschikbaar (${c.join(', ')}).`);
+      const o = store.overlappingShift(st.userId, st.date, start, end, editing ? [editing.id] : []);
+      if (o) out.push(`${store.userName(st.userId)} heeft die dag al een dienst van ${o.start} - ${o.end}.`);
+    }
+    return out;
+  }
+  function updateWarn() {
+    const w = conflictsText();
+    $('#sf-warn').innerHTML = w.length ? alertBox(`<strong>Let op:</strong> ${w.map(esc).join(' ')}`) : '';
+  }
+
+  // --- events ---
+  m.el.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-type]');
+    if (!t) return;
+    read();
+    if (st.type === t.dataset.type) st.type = null; // inklappen ↔ opnieuw kiezen
+    else {
+      const prev = st.type;
+      st.type = t.dataset.type;
+      if (!prev) st.allDay = st.type === 'agenda';
+      else if ((prev === 'agenda') !== (st.type === 'agenda')) st.allDay = st.type === 'agenda';
+    }
+    renderTypes(); renderFields();
+  });
+  m.el.addEventListener('input', (e) => { if (e.target.id === 'sf-date-input') return; read(); updateWarn(); });
+  m.el.addEventListener('change', (e) => {
+    if (e.target.id === 'sf-date-input') {
+      if (e.target.value) { st.date = e.target.value; $('#sf-date').textContent = fmtLong(st.date); updateWarn(); }
+    } else if (e.target.id === 'sf-allday') {
+      read(); $('#sf-times').hidden = st.allDay; updateWarn();
+    } else { read(); updateWarn(); }
+  });
+  m.el.addEventListener('click', (e) => { if (e.target.id === 'sf-date-input') e.target.showPicker?.(); });
+
+  function showError(msg) { const el = $('#sf-error'); if (el) { el.textContent = msg; el.scrollIntoView({ block: 'nearest' }); } }
+
+  async function save() {
+    read();
+    if (!st.type) return showError('Kies eerst een type.');
+    if (st.type === 'agenda') {
+      if (!st.description.trim()) return showError('Vul een omschrijving in.');
+    } else if (!st.userId) return showError('Kies een medewerker.');
+    if (!st.allDay) {
+      if (!st.start || !st.end) return showError('Vul een begin- en eindtijd in.');
+      if (st.start === st.end) return showError('Begin- en eindtijd mogen niet gelijk zijn.');
+    }
+    const brk = Number(st.brk) || 0;
+    if (brk < 0 || brk > 480) return showError('De pauze moet tussen 0 en 480 minuten zijn.');
+    const w = conflictsText();
+    if (w.length) {
+      const ok = await confirmDialog({ title: 'Let op', message: `${w.join(' ')} Toch opslaan?`, confirm: 'Toch opslaan' });
+      if (!ok) return;
+    }
+    store.saveShift({ id: editing?.id, date: st.date, type: st.type, userId: st.userId, start: st.start, end: st.end, brk, note: st.note, allDay: st.allDay, description: st.description });
+    toast(editing ? 'Dienst gewijzigd' : `Dienst toegevoegd op ${fmtDM(st.date)}`, 'ok');
+    m.close(true);
+  }
+
+  renderTypes();
+  renderFields();
+
+  async function remove() {
+    const ok = await confirmDialog({ title: 'Dienst verwijderen?', message: `Deze dienst op ${fmtLong(editing.date)} wordt verwijderd${editing.userId ? ` en ${store.userName(editing.userId)} krijgt een melding` : ''}.`, confirm: 'Verwijderen', danger: true });
+    if (!ok) return;
+    store.deleteShift(editing.id);
+    toast('Dienst verwijderd', 'ok');
+    m.close(true);
+  }
+  return m;
+}

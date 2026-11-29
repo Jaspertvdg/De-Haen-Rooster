@@ -1,0 +1,195 @@
+// App-shell: inloggen, router, header, hamburgermenu, globale events
+import * as store from './store.js';
+import { esc } from './util.js';
+import { icon, toast, closeAllModals } from './ui.js';
+import { openShiftDetail } from './views/shiftdetail.js';
+import mine from './views/mine.js';
+import roster from './views/roster.js';
+import availability from './views/availability.js';
+import swaps from './views/swaps.js';
+import hours from './views/hours.js';
+import approvals from './views/approvals.js';
+import employees from './views/employees.js';
+import notifications from './views/notifications.js';
+
+const VIEWS = Object.fromEntries([mine, roster, availability, swaps, hours, approvals, employees, notifications].map((v) => [v.id, v]));
+const MENU = [
+  { id: 'diensten', label: 'Mijn diensten', icon: 'list' },
+  { id: 'rooster', label: 'Rooster', icon: 'calendar' },
+  { id: 'beschikbaarheid', label: 'Beschikbaarheid', icon: 'ban' },
+  { id: 'ruilen', label: 'Ruilen', icon: 'swap' },
+  { id: 'uren', label: 'Mijn uren', icon: 'clock' },
+  { id: 'goedkeuringen', label: 'Goedkeuringen', icon: 'inbox', manager: true },
+  { id: 'medewerkers', label: 'Medewerkers', icon: 'users', manager: true },
+];
+const MANAGER_ONLY = new Set(['goedkeuringen', 'medewerkers']);
+const $root = document.getElementById('root');
+let current = null;     // { id, params }
+let shellFor = null;    // user-id van de getekende shell
+let lastUnread = 0;
+let installEvent = null;
+
+// ---------- Router ----------
+function parseHash() {
+  const [id, ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  return { id, params };
+}
+
+function route() {
+  const me = store.me();
+  if (!me) { shellFor = null; current = null; renderLogin(); return; }
+  let { id, params } = parseHash();
+  if (!VIEWS[id] || (MANAGER_ONLY.has(id) && !store.isManager(me))) {
+    history.replaceState(null, '', '#/diensten');
+    id = 'diensten'; params = [];
+  }
+  closeAllModals();
+  if (shellFor !== me.id) drawShell(me);
+  current = { id, params };
+  setNav(false);
+  window.scrollTo(0, 0);
+  renderView(true);
+}
+
+// ---------- Inlogscherm ----------
+function renderLogin() {
+  document.title = 'Inloggen – Rooster De Haen';
+  $root.innerHTML = `<main class="login">
+    <img class="login-logo" src="assets/logo.png" alt="De Haen" width="300" height="258">
+    <h1>Rooster De Haen</h1>
+    <form id="login-form" novalidate>
+      <div class="field"><label for="l-email">E-mail</label><input id="l-email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></div>
+      <div class="field"><label for="l-pw">Wachtwoord</label><input id="l-pw" type="password" autocomplete="current-password" required></div>
+      <div id="l-error" class="form-error" role="alert"></div>
+      <button class="btn btn-primary btn-block" type="submit">Inloggen</button>
+    </form>
+    <section class="demo-box" aria-label="Demo-accounts">
+      <p><strong>Demo-accounts</strong> <span class="muted">(wachtwoord: dehaen)</span></p>
+      <button type="button" class="link-btn" data-fill="lucas@dehaen.nl">Medewerker: lucas@dehaen.nl</button>
+      <button type="button" class="link-btn" data-fill="michel@dehaen.nl">Bedrijfsmanager: michel@dehaen.nl</button>
+    </section>
+  </main>`;
+  const form = document.getElementById('login-form');
+  document.querySelectorAll('[data-fill]').forEach((b) => b.addEventListener('click', () => {
+    form.querySelector('#l-email').value = b.dataset.fill; form.querySelector('#l-pw').value = 'dehaen';
+  }));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const email = form.querySelector('#l-email').value, pw = form.querySelector('#l-pw').value;
+    const err = document.getElementById('l-error');
+    if (!email.trim() || !pw) { err.textContent = 'Vul je e-mailadres en wachtwoord in.'; return; }
+    const u = store.login(email, pw);
+    if (!u) { err.textContent = 'E-mailadres of wachtwoord klopt niet.'; return; }
+    location.hash = '#/diensten';
+    route();
+    const n = store.unreadCount(u.id);
+    toast(n ? `Welkom ${u.name}! Je hebt ${n} nieuwe ${n === 1 ? 'melding' : 'meldingen'}.` : `Welkom ${u.name}!`);
+  });
+}
+
+// ---------- Shell ----------
+function drawShell(me) {
+  shellFor = me.id;
+  lastUnread = store.unreadCount(me.id);
+  const items = MENU.filter((m) => !m.manager || store.isManager(me));
+  $root.innerHTML = `<div class="shell">
+    <div class="scrim" data-action="nav-close"></div>
+    <nav class="drawer" id="drawer" aria-label="Hoofdmenu">
+      <div class="drawer-head">
+        <img src="assets/logo.png" alt="De Haen" width="160" height="138">
+        <div class="drawer-user"><strong>${esc(me.name)}</strong><span>${store.isManager(me) ? 'Bedrijfsmanager' : 'Medewerker'}</span></div>
+      </div>
+      <ul>${items.map((m) => `<li><a href="#/${m.id}" data-nav="${m.id}">${icon(m.icon, 22)}<span>${m.label}</span><span class="badge" data-badge="${m.id}" hidden></span></a></li>`).join('')}</ul>
+      <div class="drawer-foot">
+        <button class="drawer-link" data-action="install" hidden>${icon('plus', 22)}<span>App installeren</span></button>
+        <button class="drawer-link" data-action="logout">${icon('logout', 22)}<span>Uitloggen</span></button>
+      </div>
+    </nav>
+    <div class="main">
+      <header class="topbar">
+        <div class="tb-left">
+          <button class="icon-btn hamburger" data-action="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="drawer">${icon('menu')}<span class="badge dot" id="menu-badge" hidden></span></button>
+          <img class="tb-logo" src="assets/logo.png" alt="De Haen" width="34" height="29">
+        </div>
+        <h1 class="tb-title" id="tb-title"></h1>
+        <div class="tb-right"><span id="tb-actions" class="tb-actions"></span>
+          <a class="icon-btn" href="#/meldingen" aria-label="Meldingen" id="bell">${icon('bell')}<span class="badge" id="bell-badge" hidden></span></a></div>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>`;
+  if (installEvent) $root.querySelector('[data-action="install"]').hidden = false;
+}
+
+function setNav(open) {
+  const shell = $root.querySelector('.shell');
+  if (!shell) return;
+  shell.classList.toggle('nav-open', open);
+  document.documentElement.classList.toggle('nav-lock', open);
+  $root.querySelector('.hamburger')?.setAttribute('aria-expanded', String(open));
+  if (open) $root.querySelector('.drawer a')?.focus({ preventScroll: true });
+}
+
+function setBadge(el, n) { if (!el) return; el.hidden = !n; if (!el.classList.contains('dot')) el.textContent = n > 99 ? '99+' : n; }
+
+function renderView(first = false) {
+  const me = store.me();
+  if (!me || !current) return;
+  const view = VIEWS[current.id];
+  document.title = `${view.title} – Rooster De Haen`;
+  document.getElementById('tb-title').textContent = view.title;
+  document.getElementById('tb-actions').innerHTML = view.actions(me);
+  const el = document.getElementById('view');
+  el.innerHTML = view.render(me, current.params);
+  $root.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === current.id ? 'page' : 'false'));
+  // badges: openstaande verzoeken (manager) en ongelezen meldingen
+  const pending = store.isManager(me) ? store.pendingCounts().total : 0;
+  setBadge(document.getElementById('menu-badge'), pending);
+  setBadge($root.querySelector('[data-badge="goedkeuringen"]'), pending);
+  const unread = store.unreadCount(me.id);
+  setBadge(document.getElementById('bell-badge'), unread);
+  if (!first && unread > lastUnread) toast(`Nieuwe melding: ${store.notificationsFor(me.id)[0].text}`);
+  lastUnread = unread;
+  view.mount?.(el, me, current.params, { first });
+  if (first) el.focus({ preventScroll: true });
+}
+
+// ---------- Events ----------
+const globalHandlers = {
+  'nav-toggle': () => setNav(!$root.querySelector('.shell')?.classList.contains('nav-open')),
+  'nav-close': () => setNav(false),
+  logout() { store.logout(); closeAllModals(); history.replaceState(null, '', location.pathname); route(); },
+  'open-shift': (el) => openShiftDetail(el.dataset.id),
+  async install() { if (installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; document.querySelector('[data-action="install"]').hidden = true; } },
+};
+const handlerFor = (name) => (VIEWS[current?.id]?.handlers?.[name]) || globalHandlers[name];
+
+document.addEventListener('click', async (e) => {
+  const showPicker = e.target.closest('[data-showpicker]');
+  if (showPicker) { try { showPicker.showPicker?.(); } catch { /* niet ondersteund */ } return; }
+  const el = e.target.closest('[data-action]');
+  if (!el || el.closest('.modal-layer')) return;
+  const h = handlerFor(el.dataset.action);
+  if (!h) return;
+  e.preventDefault();
+  await h(el, e);
+  renderView();
+});
+document.addEventListener('change', async (e) => {
+  const el = e.target.closest('[data-on-change]');
+  if (!el) return;
+  const h = handlerFor(el.dataset.onChange);
+  if (h) { await h(el, e); renderView(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
+window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && store.me()) renderView(); });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; const b = document.querySelector('[data-action="install"]'); if (b) b.hidden = false; });
+
+// ---------- Start ----------
+store.init();
+store.subscribe(() => renderView());
+route();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* offline-modus niet beschikbaar */ });
+}

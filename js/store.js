@@ -1,0 +1,292 @@
+// Dataopslag + bedrijfslogica.
+//
+// DEMO-MODUS: alles staat in localStorage van deze browser. De tabellen en velden komen overeen met
+// supabase/schema.sql, zodat dezelfde functies later op Supabase kunnen draaien (dan worden de
+// schrijfacties asynchroon en vervangt Supabase Auth het inlogstuk onderaan "Sessie").
+import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes } from './util.js';
+import { ST, SWAP, WORK_TYPES } from './constants.js';
+import { seed, SEED_VERSION } from './seed.js';
+
+const KEY = 'dehaen.rooster.v1';
+const SKEY = 'dehaen.rooster.sessie';
+let db = null;
+const subs = new Set();
+
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Opslaan mislukt', e); } }
+function emit() { subs.forEach((f) => f()); }
+function commit() { persist(); emit(); }
+function load() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(KEY)); } catch { /* leeg */ }
+  db = d && d.users && d.version === SEED_VERSION ? d : seed();
+  if (db !== d) persist();
+}
+export function init() {
+  load();
+  window.addEventListener('storage', (e) => { if (e.key === KEY) { load(); emit(); } });
+}
+export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
+export function resetDemo() { db = seed(); commit(); }
+
+// ---------- Sessie ----------
+export function login(email, password) {
+  const u = db.users.find((x) => x.email.toLowerCase() === String(email).trim().toLowerCase() && x.password === password);
+  if (!u) return null;
+  try { localStorage.setItem(SKEY, u.id); } catch { /* privémodus */ }
+  sessionId = u.id;
+  return u;
+}
+let sessionId = null;
+export function logout() { sessionId = null; try { localStorage.removeItem(SKEY); } catch { /* */ } }
+export function me() {
+  if (!sessionId) { try { sessionId = localStorage.getItem(SKEY); } catch { /* */ } }
+  return db.users.find((u) => u.id === sessionId) || null;
+}
+export const isManager = (u = me()) => !!u && u.role === 'manager';
+
+// ---------- Medewerkers ----------
+export const users = () => [...db.users].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+export const employees = () => users().filter((u) => u.role === 'medewerker');
+export const user = (id) => db.users.find((u) => u.id === id);
+export const userName = (id) => user(id)?.name ?? 'Onbekend';
+
+export function saveUser(data) {
+  const email = data.email.trim().toLowerCase();
+  if (db.users.some((u) => u.email.toLowerCase() === email && u.id !== data.id)) return { ok: false, error: 'Dit e-mailadres is al in gebruik.' };
+  if (data.id) {
+    const u = user(data.id);
+    Object.assign(u, { name: data.name.trim(), email, role: data.role, dept: data.role === 'manager' ? null : data.dept });
+    if (data.password) u.password = data.password;
+  } else {
+    db.users.push({ id: uid(), name: data.name.trim(), email, password: data.password, role: data.role, dept: data.role === 'manager' ? null : data.dept });
+  }
+  commit();
+  return { ok: true };
+}
+export function deleteUser(id) {
+  db.users = db.users.filter((u) => u.id !== id);
+  db.shifts = db.shifts.filter((s) => s.userId !== id);
+  db.unavailability = db.unavailability.filter((r) => r.userId !== id);
+  db.swaps = db.swaps.filter((r) => r.fromUser !== id && r.toUser !== id && db.shifts.some((s) => s.id === r.shiftId));
+  db.entries = db.entries.filter((e) => e.userId !== id);
+  db.notifications = db.notifications.filter((n) => n.userId !== id);
+  commit();
+}
+
+// ---------- Meldingen ----------
+function notify(userId, text, link = '') {
+  if (!userId || userId === me()?.id) return;
+  db.notifications.push({ id: uid(), userId, text, link, createdAt: Date.now(), read: false });
+}
+function notifyManagers(text, link) { db.users.filter((u) => u.role === 'manager').forEach((m) => notify(m.id, text, link)); }
+export const notificationsFor = (userId) => db.notifications.filter((n) => n.userId === userId).sort((a, b) => b.createdAt - a.createdAt);
+export const unreadCount = (userId) => db.notifications.filter((n) => n.userId === userId && !n.read).length;
+export function markRead(id) { const n = db.notifications.find((x) => x.id === id); if (n && !n.read) { n.read = true; commit(); } }
+export function markAllRead(userId) { db.notifications.forEach((n) => { if (n.userId === userId) n.read = true; }); commit(); }
+
+// ---------- Diensten ----------
+export const shift = (id) => db.shifts.find((s) => s.id === id);
+export const byStart = (a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || toMin(a.start || '00:00') - toMin(b.start || '00:00') || userName(a.userId).localeCompare(userName(b.userId), 'nl');
+
+function derivedUnav(r, date) {
+  return { id: `onb:${r.id}:${date}`, derived: true, unavId: r.id, type: 'onbeschikbaar', date, userId: r.userId, allDay: r.allDay, start: r.start, end: r.end, brk: 0, note: r.reason || '', description: '' };
+}
+/** Dienst op id; ook de afgeleide onbeschikbaarheids-regels ("onb:<id>:<datum>"). */
+export function entryById(id) {
+  if (!String(id).startsWith('onb:')) return shift(id);
+  const [, rid, date] = id.split(':');
+  const r = db.unavailability.find((x) => x.id === rid);
+  return r ? derivedUnav(r, date) : null;
+}
+/** Alle regels van een dag: diensten + goedgekeurde onbeschikbaarheid. */
+export function dayEntries(date) {
+  const list = db.shifts.filter((s) => s.date === date);
+  for (const r of db.unavailability) if (r.status === ST.OK && r.dates.includes(date)) list.push(derivedUnav(r, date));
+  return list.sort(byStart);
+}
+/** Alle eigen regels (zonder agenda), chronologisch. */
+export function entriesOfUser(userId) {
+  const list = db.shifts.filter((s) => s.userId === userId && s.type !== 'agenda');
+  for (const r of db.unavailability) if (r.userId === userId && r.status === ST.OK) r.dates.forEach((d) => list.push(derivedUnav(r, d)));
+  return list.sort((a, b) => a.date.localeCompare(b.date) || byStart(a, b));
+}
+export const shiftsOfUser = (userId, types = WORK_TYPES) => db.shifts.filter((s) => s.userId === userId && types.includes(s.type)).sort((a, b) => a.date.localeCompare(b.date) || byStart(a, b));
+
+/** Goedgekeurde onbeschikbaarheid/onbeschikbaar-diensten die botsen met een tijdvak. */
+export function unavailabilityConflicts(userId, date, start, end, ignoreShiftId = null) {
+  const out = [];
+  for (const r of db.unavailability) {
+    if (r.userId !== userId || r.status !== ST.OK || !r.dates.includes(date)) continue;
+    if (r.allDay || overlaps(start, end, r.start, r.end)) out.push(r.allDay ? 'de hele dag' : `${r.start} - ${r.end}`);
+  }
+  for (const s of db.shifts) {
+    if (s.userId === userId && s.date === date && s.type === 'onbeschikbaar' && s.id !== ignoreShiftId && (s.allDay || overlaps(start, end, s.start, s.end))) out.push(s.allDay ? 'de hele dag' : `${s.start} - ${s.end}`);
+  }
+  return out;
+}
+/** Andere (werk)dienst van dezelfde persoon die overlapt. */
+export function overlappingShift(userId, date, start, end, ignoreIds = []) {
+  return db.shifts.find((s) => s.userId === userId && s.date === date && WORK_TYPES.includes(s.type) && !ignoreIds.includes(s.id) && overlaps(start, end, s.start, s.end));
+}
+
+export function saveShift(data) {
+  const isNew = !data.id;
+  const s = isNew ? { id: uid() } : shift(data.id);
+  const before = isNew ? null : { ...s };
+  Object.assign(s, {
+    date: data.date, type: data.type, userId: data.type === 'agenda' ? null : data.userId,
+    start: data.allDay ? '' : data.start, end: data.allDay ? '' : data.end,
+    brk: data.type === 'agenda' || data.type === 'beschikbaar' || data.type === 'onbeschikbaar' ? 0 : Number(data.brk) || 0,
+    allDay: !!data.allDay, note: (data.note || '').trim(), description: (data.description || '').trim(),
+  });
+  if (isNew) db.shifts.push(s);
+  if (s.userId) {
+    const tijd = s.allDay ? 'hele dag' : `${s.start} - ${s.end}`;
+    if (isNew) notify(s.userId, `Nieuwe dienst op ${fmtLong(s.date)}: ${tijd}`, '#/diensten');
+    else {
+      if (before.userId && before.userId !== s.userId) notify(before.userId, `Je dienst op ${fmtLong(before.date)} is vervallen.`, '#/diensten');
+      notify(s.userId, `Dienst gewijzigd: ${fmtLong(s.date)}, ${tijd}`, '#/diensten');
+    }
+  }
+  commit();
+  return s;
+}
+export function deleteShift(id) {
+  const s = shift(id);
+  if (!s) return;
+  if (s.userId) notify(s.userId, `Je dienst op ${fmtLong(s.date)} (${s.start} - ${s.end}) is verwijderd.`, '#/diensten');
+  db.shifts = db.shifts.filter((x) => x.id !== id);
+  db.swaps = db.swaps.filter((r) => r.shiftId !== id && r.swapShiftId !== id);
+  commit();
+}
+
+// ---------- Onbeschikbaarheid ----------
+export const unavailabilityOf = (userId) => db.unavailability.filter((r) => r.userId === userId).sort((a, b) => b.submittedAt - a.submittedAt);
+export function addUnavailability({ userId, dates, allDay, start, end, reason }) {
+  const r = { id: uid(), userId, dates: [...new Set(dates)].sort(), allDay, start: allDay ? '' : start, end: allDay ? '' : end, reason: (reason || '').trim(), status: ST.WACHT, submittedAt: Date.now(), decidedAt: null, decidedBy: null, managerNote: '' };
+  db.unavailability.push(r);
+  notifyManagers(`${userName(userId)} vraagt onbeschikbaarheid aan (${fmtDateRanges(r.dates)}).`, '#/goedkeuringen/onbeschikbaarheid');
+  commit();
+  return r;
+}
+export function withdrawUnavailability(id) { db.unavailability = db.unavailability.filter((r) => r.id !== id); commit(); }
+/** Diensten van een persoon op de gevraagde dagen (voor de waarschuwing bij goedkeuren). */
+export function shiftsOnDates(userId, dates, allDay, start, end) {
+  return db.shifts.filter((s) => s.userId === userId && dates.includes(s.date) && WORK_TYPES.includes(s.type) && (allDay || overlaps(start, end, s.start, s.end)));
+}
+function decide(rec, approve, note) {
+  rec.status = approve ? ST.OK : ST.NEE; rec.decidedAt = Date.now(); rec.decidedBy = me().id; rec.managerNote = (note || '').trim();
+}
+const suffix = (note) => (note && note.trim() ? ` Opmerking: ${note.trim()}` : '');
+export function decideUnavailability(id, approve, note) {
+  const r = db.unavailability.find((x) => x.id === id);
+  if (!r || r.status !== ST.WACHT) return;
+  decide(r, approve, note);
+  notify(r.userId, `Je onbeschikbaarheid (${fmtDateRanges(r.dates)}) is ${approve ? 'goedgekeurd' : 'afgewezen'}.${suffix(note)}`, '#/beschikbaarheid');
+  commit();
+}
+
+// ---------- Ruilen ----------
+export const swaps = () => db.swaps;
+export const swapFor = (shiftId) => db.swaps.find((r) => r.shiftId === shiftId && (r.status === SWAP.OFFER || r.status === SWAP.ACCEPTED));
+export function createSwap({ shiftId, toUser, swapShiftId, note }) {
+  const s = shift(shiftId);
+  if (!s || swapFor(shiftId)) return { ok: false, error: 'Voor deze dienst loopt al een ruilverzoek.' };
+  const r = { id: uid(), shiftId, fromUser: s.userId, toUser: toUser || null, swapShiftId: swapShiftId || null, note: (note || '').trim(), status: SWAP.OFFER, createdAt: Date.now(), acceptedAt: null, decidedAt: null, decidedBy: null, managerNote: '' };
+  db.swaps.push(r);
+  if (r.toUser) notify(r.toUser, `${userName(r.fromUser)} wil een dienst met je ruilen (${fmtLong(s.date)}).`, '#/ruilen');
+  else db.users.filter((u) => u.role === 'medewerker' && u.id !== r.fromUser).forEach((u) => notify(u.id, `${userName(r.fromUser)} biedt een dienst aan op ${fmtLong(s.date)} (${s.start} - ${s.end}).`, '#/ruilen'));
+  commit();
+  return { ok: true };
+}
+/** Collega accepteert (bij een open aanbod: neemt over). Daarna gaat het verzoek naar de manager. */
+export function acceptSwap(id, userId) {
+  const r = db.swaps.find((x) => x.id === id);
+  if (!r || r.status !== SWAP.OFFER) return { ok: false, error: 'Dit verzoek is niet meer beschikbaar.' };
+  const s = shift(r.shiftId);
+  if (!s) return { ok: false, error: 'De dienst bestaat niet meer.' };
+  const clash = overlappingShift(userId, s.date, s.start, s.end, [r.swapShiftId].filter(Boolean));
+  if (clash) return { ok: false, error: `Je hebt al een dienst op ${fmtLong(s.date)} (${clash.start} - ${clash.end}).` };
+  if (unavailabilityConflicts(userId, s.date, s.start, s.end).length) return { ok: false, error: 'Je hebt jezelf op die dag onbeschikbaar gemeld.' };
+  r.toUser = userId; r.status = SWAP.ACCEPTED; r.acceptedAt = Date.now();
+  notify(r.fromUser, `${userName(userId)} heeft je ruilverzoek geaccepteerd. De bedrijfsmanager moet het nog goedkeuren.`, '#/ruilen');
+  notifyManagers(`${userName(r.fromUser)} en ${userName(userId)} willen diensten ruilen (${fmtLong(s.date)}).`, '#/goedkeuringen/ruilverzoeken');
+  commit();
+  return { ok: true };
+}
+export function declineSwap(id, userId) {
+  const r = db.swaps.find((x) => x.id === id);
+  if (!r || r.status !== SWAP.OFFER) return;
+  r.status = SWAP.NEE; r.decidedAt = Date.now(); r.decidedBy = userId; r.managerNote = 'Geweigerd door collega';
+  notify(r.fromUser, `${userName(userId)} heeft je ruilverzoek geweigerd.`, '#/ruilen');
+  commit();
+}
+export function withdrawSwap(id) { db.swaps = db.swaps.filter((r) => r.id !== id); commit(); }
+export function decideSwap(id, approve, note) {
+  const r = db.swaps.find((x) => x.id === id);
+  if (!r || r.status !== SWAP.ACCEPTED) return { ok: false, error: 'Dit verzoek is al afgehandeld.' };
+  const s = shift(r.shiftId);
+  const sw = r.swapShiftId ? shift(r.swapShiftId) : null;
+  if (approve) {
+    if (!s || s.userId !== r.fromUser || (r.swapShiftId && (!sw || sw.userId !== r.toUser))) {
+      return { ok: false, error: 'Het rooster is intussen gewijzigd. Wijs dit verzoek af.' };
+    }
+    s.userId = r.toUser; // pas nu wordt het rooster aangepast
+    if (sw) sw.userId = r.fromUser;
+  }
+  r.status = approve ? SWAP.OK : SWAP.NEE; r.decidedAt = Date.now(); r.decidedBy = me().id; r.managerNote = (note || '').trim();
+  const tekst = `Het ruilverzoek voor ${s ? fmtLong(s.date) : 'een dienst'} is ${approve ? 'goedgekeurd. Het rooster is aangepast' : 'afgewezen'}.${suffix(note)}`;
+  notify(r.fromUser, tekst, '#/ruilen'); notify(r.toUser, tekst, '#/ruilen');
+  commit();
+  return { ok: true };
+}
+
+// ---------- Uren ----------
+export const entryFor = (userId, date) => db.entries.find((e) => e.userId === userId && e.date === date);
+export const entriesBetween = (userId, from, to) => db.entries.filter((e) => e.userId === userId && e.date >= from && e.date <= to);
+/** Geroosterde tijden van een dag (meerdere diensten → één blok, gaten tellen als pauze). */
+export function scheduleFor(userId, date) {
+  const sh = db.shifts.filter((s) => s.userId === userId && s.date === date && WORK_TYPES.includes(s.type) && !s.allDay).sort(byStart);
+  if (!sh.length) return null;
+  const first = toMin(sh[0].start);
+  const last = Math.max(...sh.map((s) => toMin(s.start) + span(s.start, s.end)));
+  const net = sh.reduce((a, s) => a + netMinutes(s.start, s.end, s.brk), 0);
+  return { start: sh[0].start, end: fromMin(last), brk: last - first - net, net, shifts: sh };
+}
+export function saveEntry({ userId, date, start, end, brk }) {
+  const sched = scheduleFor(userId, date);
+  const same = !!sched && sched.start === start && sched.end === end && sched.brk === brk;
+  const auto = same && db.settings.autoApproveHours;
+  let e = entryFor(userId, date);
+  if (!e) { e = { id: uid(), userId, date }; db.entries.push(e); }
+  Object.assign(e, { start, end, brk, status: auto ? ST.OK : ST.WACHT, auto, submittedAt: Date.now(), decidedAt: auto ? Date.now() : null, decidedBy: null, managerNote: '' });
+  if (!auto) notifyManagers(`${userName(userId)} heeft uren ingevoerd voor ${fmtLong(date)}${sched ? ' die afwijken van het rooster' : ' zonder ingeroosterde dienst'}.`, '#/goedkeuringen/uren');
+  commit();
+  return e;
+}
+export function deleteEntry(id) { db.entries = db.entries.filter((e) => e.id !== id); commit(); }
+export function decideEntry(id, approve, note) {
+  const e = db.entries.find((x) => x.id === id);
+  if (!e || e.status !== ST.WACHT) return;
+  decide(e, approve, note); e.auto = false;
+  notify(e.userId, `Je uren van ${fmtLong(e.date)} zijn ${approve ? 'goedgekeurd' : 'afgewezen'}.${suffix(note)}`, '#/uren');
+  commit();
+}
+export const settings = () => db.settings;
+export function setAutoApprove(on) { db.settings.autoApproveHours = !!on; commit(); }
+
+// ---------- Goedkeuringen (manager) ----------
+export const pendingUnavailability = () => db.unavailability.filter((r) => r.status === ST.WACHT).sort((a, b) => a.submittedAt - b.submittedAt);
+export const pendingSwaps = () => db.swaps.filter((r) => r.status === SWAP.ACCEPTED).sort((a, b) => a.acceptedAt - b.acceptedAt);
+export const pendingEntries = () => db.entries.filter((e) => e.status === ST.WACHT).sort((a, b) => a.submittedAt - b.submittedAt);
+export const pendingCounts = () => {
+  const c = { unav: pendingUnavailability().length, swaps: pendingSwaps().length, entries: pendingEntries().length };
+  c.total = c.unav + c.swaps + c.entries;
+  return c;
+};
+export const decidedRecently = (kind) => {
+  const list = kind === 'unav' ? db.unavailability.filter((r) => r.status !== ST.WACHT)
+    : kind === 'swaps' ? db.swaps.filter((r) => r.status === SWAP.OK || (r.status === SWAP.NEE && r.decidedAt && user(r.decidedBy)?.role === 'manager'))
+    : db.entries.filter((e) => e.status !== ST.WACHT && !e.auto);
+  return list.filter((r) => r.decidedAt).sort((a, b) => b.decidedAt - a.decidedAt).slice(0, 10);
+};
