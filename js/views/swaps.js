@@ -1,6 +1,6 @@
 // Ruilen: scherm + "Dienst ruilen"-formulier
 import * as store from '../store.js';
-import { esc, fmtLong, fmtShort, today, fmtRange, fmtStamp } from '../util.js';
+import { esc, fmtLong, fmtShort, today, shiftTime, fmtStamp } from '../util.js';
 import { TYPES, SWAP } from '../constants.js';
 import { openModal, toast, field, empty, swapChip, tabs, shiftLine, confirmDialog, icon } from '../ui.js';
 
@@ -66,7 +66,7 @@ export default {
       const r = store.swaps().find((x) => x.id === el.dataset.id);
       const s = r && store.shift(r.shiftId);
       if (!s) return;
-      const ok = await confirmDialog({ title: r.toUser ? 'Ruil accepteren?' : 'Dienst overnemen?', message: `${fmtLong(s.date)}, ${fmtRange(s.start, s.end)} (${TYPES[s.type].label}). Na jouw akkoord moet de bedrijfsmanager de ruil nog goedkeuren.`, confirm: r.toUser ? 'Accepteren' : 'Overnemen' });
+      const ok = await confirmDialog({ title: r.toUser ? 'Ruil accepteren?' : 'Dienst overnemen?', message: `${fmtLong(s.date)}, ${shiftTime(s)} (${TYPES[s.type].label}). Na jouw akkoord moet de bedrijfsmanager de ruil nog goedkeuren.`, confirm: r.toUser ? 'Accepteren' : 'Overnemen' });
       if (!ok) return;
       const res = store.acceptSwap(r.id, me.id);
       if (!res.ok) toast(res.error, 'error'); else { toast('Verstuurd naar de bedrijfsmanager', 'ok'); tab = 'mine'; }
@@ -88,7 +88,7 @@ function openPicker() {
   const list = store.shiftsOfUser(me.id).filter((s) => s.date >= today() && !store.swapFor(s.id));
   const m = openModal({
     title: 'Kies een dienst', variant: 'sheet', cancel: 'Sluit',
-    body: list.length ? `<div class="pick-list">${list.map((s) => `<button class="pick-row" data-id="${s.id}" style="--c:${TYPES[s.type].color}"><span class="type-bar"></span><span><strong>${fmtLong(s.date)}</strong><br><span class="muted">${fmtRange(s.start, s.end)} · ${TYPES[s.type].label}</span></span></button>`).join('')}</div>` : empty('Je hebt geen aankomende diensten om te ruilen.'),
+    body: list.length ? `<div class="pick-list">${list.map((s) => `<button class="pick-row" data-id="${s.id}" style="--c:${TYPES[s.type].color}"><span class="type-bar"></span><span><strong>${fmtLong(s.date)}</strong><br><span class="muted">${shiftTime(s)} · ${TYPES[s.type].label}</span></span></button>`).join('')}</div>` : empty('Je hebt geen aankomende diensten om te ruilen.'),
   });
   m.el.addEventListener('click', (e) => {
     const b = e.target.closest('.pick-row');
@@ -125,7 +125,7 @@ export function openSwapForm(shiftId) {
   const $ = m.$;
   const shiftOptions = (uid) => {
     const list = store.shiftsOfUser(uid).filter((x) => x.date >= today() && !store.swapFor(x.id));
-    return `<option value="">Geen, de collega neemt mijn dienst over</option>${list.map((x) => `<option value="${x.id}">${fmtShort(x.date)} · ${fmtRange(x.start, x.end)} · ${TYPES[x.type].label}</option>`).join('')}`;
+    return `<option value="">Geen, de collega neemt mijn dienst over</option>${list.map((x) => `<option value="${x.id}">${fmtShort(x.date)} · ${shiftTime(x)} · ${TYPES[x.type].label}</option>`).join('')}`;
   };
   m.el.addEventListener('change', (e) => {
     if (e.target.name === 'sw-mode') { st.mode = e.target.value; $('#sw-direct').hidden = st.mode !== 'direct'; }

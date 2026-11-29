@@ -25,8 +25,8 @@ Deno.serve(async (req) => {
     const { data: { user } } = await caller.auth.getUser();
     if (!user) return json({ error: 'Niet ingelogd.' }, 401);
     const admin = createClient(url, service, { auth: { persistSession: false } });
-    const { data: me } = await admin.from('profiles').select('role').eq('id', user.id).single();
-    if (me?.role !== 'manager') return json({ error: 'Alleen een bedrijfsmanager mag medewerkers beheren.' }, 403);
+    const { data: me } = await admin.from('profiles').select('role, status').eq('id', user.id).single();
+    if (me?.role !== 'manager' || me?.status !== 'goedgekeurd') return json({ error: 'Alleen een bedrijfsmanager mag medewerkers beheren.' }, 403);
 
     // 2. Actie uitvoeren
     const b = await req.json();
@@ -37,17 +37,17 @@ Deno.serve(async (req) => {
       if (!b.email || !b.password || !b.name) return json({ error: 'Naam, e-mail en wachtwoord zijn verplicht.' }, 400);
       const { data, error } = await admin.auth.admin.createUser({
         email: b.email, password: b.password, email_confirm: true,
-        user_metadata: { name: b.name }, app_metadata: { role, dept },
+        user_metadata: { name: b.name }, app_metadata: { role, dept, approved: true },
       });
       if (error) return json({ error: error.message }, 400);
-      const { error: e2 } = await admin.from('profiles').upsert({ id: data.user.id, email: b.email, name: b.name, role, dept });
+      const { error: e2 } = await admin.from('profiles').upsert({ id: data.user.id, email: b.email, name: b.name, role, dept, status: 'goedgekeurd', decided_at: new Date().toISOString(), decided_by: user.id });
       if (e2) return json({ error: e2.message }, 400);
       return json({ ok: true, id: data.user.id });
     }
 
     if (b.action === 'update') {
       if (!b.id) return json({ error: 'id ontbreekt.' }, 400);
-      const patch: Record<string, unknown> = { app_metadata: { role, dept }, user_metadata: { name: b.name } };
+      const patch: Record<string, unknown> = { app_metadata: { role, dept, approved: true }, user_metadata: { name: b.name } };
       if (b.email) { patch.email = b.email; patch.email_confirm = true; }
       if (b.password) patch.password = b.password;
       const { error } = await admin.auth.admin.updateUserById(b.id, patch);

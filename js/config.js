@@ -5,3 +5,7 @@
 // van supabase/schema.sql. Zet hier NOOIT de secret/service_role key neer.
 export const SUPABASE_URL = 'https://bwqhvpggtknzvwabrlwa.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_ifdUUxCgExZq2lFkmR2ycg_v1B9Oi7u';
+
+// Publieke sleutel voor pushmeldingen (Web Push, VAPID). De bijbehorende PRIVÉ-sleutel staat alleen als
+// secret (VAPID_PRIVATE_KEY) bij de Edge Function "send-push" in Supabase en mag nergens in de code staan.
+export const VAPID_PUBLIC_KEY = 'BLcaemD79I4UBoyJ-9-ehwOd25itsOuHPDT5Dz_bOY-5e0O0NJZerPDl3rRWXdQt-R_z--Lnc6U01RfiyhqfXlk';

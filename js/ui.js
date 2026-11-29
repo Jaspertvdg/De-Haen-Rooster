@@ -1,5 +1,5 @@
 // Gedeelde UI-bouwstenen: iconen, modals, toasts, kaarten.
-import { esc, fmtRange, fmtLong } from './util.js';
+import { esc, fmtLong, shiftTime } from './util.js';
 import { TYPES, ST_LABEL, SWAP_LABEL, SWAP } from './constants.js';
 import * as store from './store.js';
 
@@ -33,7 +33,7 @@ export const swapChip = (st) => chip(SWAP_LABEL[st] || st, st === SWAP.OK ? 'ok'
 // ---------- Dienstkaart ----------
 export function shiftCard(s, { showType = false, you = null } = {}) {
   const t = TYPES[s.type];
-  const tijd = s.allDay ? 'Hele dag' : fmtRange(s.start, s.end);
+  const tijd = shiftTime(s);
   const titel = s.type === 'agenda'
     ? `<span class="shift-time">${tijd}</span> <span class="shift-name">${s.allDay ? '– ' : ''}${esc(s.description)}</span>`
     : `<span class="shift-time">${tijd}</span> <span class="shift-name">${esc(store.userName(s.userId))}</span>`;
@@ -138,4 +138,4 @@ export const tabs = (items, active) => `<div class="tabs" role="tablist">${items
   `<button type="button" role="tab" aria-selected="${t.id === active}" class="tab${t.id === active ? ' active' : ''}" data-action="tab" data-tab="${t.id}">${esc(t.label)}${t.count ? `<span class="count">${t.count}</span>` : ''}</button>`).join('')}</div>`;
 
 /** Compacte dienstomschrijving met kleurstreep, voor in aanvragen. */
-export const shiftLine = (s) => `<div class="shiftline" style="--c:${TYPES[s.type].color}"><span class="type-bar"></span><span><strong>${fmtLong(s.date)}</strong> · ${s.allDay ? 'Hele dag' : fmtRange(s.start, s.end)} · ${TYPES[s.type].label}</span></div>`;
+export const shiftLine = (s) => `<div class="shiftline" style="--c:${TYPES[s.type].color}"><span class="type-bar"></span><span><strong>${fmtLong(s.date)}</strong> · ${shiftTime(s)} · ${TYPES[s.type].label}</span></div>`;

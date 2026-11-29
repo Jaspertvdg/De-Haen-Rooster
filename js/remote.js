@@ -2,6 +2,7 @@
 // store.js houdt de gegevens in het geheugen; deze module vertaalt tussen de app-objecten (camelCase)
 // en de database (snake_case) en schrijft alleen de rijen weg die zijn gewijzigd.
 import { today, addDays } from './util.js';
+import { isStandalone, platform } from './install.js';
 
 const PAGE = 1000; // Supabase geeft standaard maximaal 1000 rijen per aanvraag
 const HISTORY_DAYS = 120;
@@ -10,13 +11,14 @@ const HISTORY_DAYS = 120;
 const P = (c) => [c, 'plain'], TM = (c) => [c, 'time'], TS = (c) => [c, 'ts'];
 // Volgorde = volgorde van schrijven (ouders eerst); verwijderen gaat in omgekeerde volgorde.
 export const TABLES = [
-  { key: 'shifts', table: 'shifts', since: 'date', cols: { id: P('id'), date: P('date'), type: P('type'), userId: P('user_id'), start: TM('start_time'), end: TM('end_time'), allDay: P('all_day'), description: P('description'), note: P('note') } },
+  { key: 'shifts', table: 'shifts', since: 'date', cols: { id: P('id'), date: P('date'), type: P('type'), userId: P('user_id'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note') } },
   { key: 'unavailability', table: 'unavailability', cols: { id: P('id'), userId: P('user_id'), dates: P('dates'), allDay: P('all_day'), start: TM('start_time'), end: TM('end_time'), reason: P('reason'), status: P('status'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'swaps', table: 'swap_requests', cols: { id: P('id'), shiftId: P('shift_id'), fromUser: P('from_user'), toUser: P('to_user'), swapShiftId: P('swap_shift_id'), note: P('note'), status: P('status'), createdAt: TS('created_at'), acceptedAt: TS('accepted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
-  { key: 'entries', table: 'time_entries', since: 'date', cols: { id: P('id'), userId: P('user_id'), date: P('date'), start: TM('start_time'), end: TM('end_time'), status: P('status'), auto: P('auto_approved'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
+  { key: 'entries', table: 'time_entries', since: 'date', cols: { id: P('id'), userId: P('user_id'), date: P('date'), start: TM('start_time'), end: TM('end_time'), brk: P('break_min'), status: P('status'), auto: P('auto_approved'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'notifications', table: 'notifications', newest: 200, cols: { id: P('id'), userId: P('user_id'), text: P('text'), link: P('link'), createdAt: TS('created_at'), read: P('read') } },
 ];
-const PROFILE_COLS = { id: P('id'), name: P('name'), email: P('email'), role: P('role'), dept: P('dept') };
+const PROFILE_COLS = { id: P('id'), name: P('name'), email: P('email'), role: P('role'), dept: P('dept'), status: P('status'), requestedAt: TS('requested_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') };
+const PROFILES = { key: 'users', table: 'profiles', cols: PROFILE_COLS };
 
 const conv = {
   plain: { out: (v) => v ?? null, in: (v) => v },
@@ -47,8 +49,17 @@ function niceError(e) {
   const m = String(e?.message || e || '');
   if (/invalid login credentials/i.test(m)) return 'E-mailadres of wachtwoord klopt niet.';
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Geen verbinding met de server. Controleer je internet.';
+  if (/user already registered|already been registered/i.test(m)) return 'Dit e-mailadres heeft al een account.';
+  if (/signups? not allowed|signup is disabled|signups? .*disabled/i.test(m)) return 'Aanmelden staat uit in Supabase (Authentication → Sign In / Providers).';
+  if (/password.*(at least|should be)/i.test(m)) return 'Het wachtwoord is te kort (minstens 6 tekens).';
   if (/row-level security|permission denied|violates/i.test(m)) return 'Dit mag je niet (geen rechten of ongeldige gegevens).';
   return m || 'Onbekende fout.';
+}
+
+function urlB64ToUint8Array(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
 export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
@@ -64,6 +75,11 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       if (data.length < PAGE) break;
     }
     return rows;
+  }
+
+  async function saveSub(sub) {
+    const j = sub.toJSON();
+    must(await client.rpc('save_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
   }
 
   const api = {
@@ -106,6 +122,7 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       const snap = {};
       for (const t of TABLES) snap[t.key] = new Map(db[t.key].map((o) => [o.id, JSON.stringify(toRow(t.cols, o))]));
       snap.autoApprove = db.settings.autoApproveHours;
+      snap.profiles = new Map(db.users.map((o) => [o.id, JSON.stringify(toRow(PROFILE_COLS, o))]));
       return snap;
     },
 
@@ -133,9 +150,11 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
         must(await client.from(t.table).delete().in('id', ids));
         for (const id of ids) snap[t.key].delete(id);
       }
+      let newNotes = 0;
       for (const [t, rows] of ins) {
         must(await client.from(t.table).insert(rows));
         for (const r of rows) snap[t.key].set(r.id, JSON.stringify(r));
+        if (t.key === 'notifications') newNotes = rows.length;
       }
       for (const [t, rows] of upd) {
         for (const r of rows) {
@@ -144,11 +163,75 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
           snap[t.key].set(id, JSON.stringify(r));
         }
       }
+      // Profielen: alleen bestaande rijen bijwerken (accounts goedkeuren/afwijzen door de manager)
+      for (const u of db.users) {
+        const row = toRow(PROFILE_COLS, u);
+        if (snap.profiles.has(u.id) && snap.profiles.get(u.id) !== JSON.stringify(row)) {
+          const { id, ...rest } = row;
+          must(await client.from('profiles').update(rest).eq('id', id));
+          snap.profiles.set(id, JSON.stringify(row));
+        }
+      }
       if (snap.autoApprove !== db.settings.autoApproveHours) {
         must(await client.from('settings').update({ auto_approve_hours: db.settings.autoApproveHours }).eq('id', true));
         snap.autoApprove = db.settings.autoApproveHours;
       }
+      return newNotes; // aantal nieuwe meldingen: de app laat dan pushmeldingen versturen
     },
+
+    /** Nieuw account (wacht op goedkeuring van de manager). Geeft het id terug als er meteen een sessie is. */
+    async signUp(name, email, password) {
+      const { data, error } = await client.auth.signUp({ email, password, options: { data: { name } } });
+      if (error) throw new Error(niceError(error));
+      // Bestaand e-mailadres met bevestiging aan: Supabase geeft dan een gebruiker zonder identiteiten terug.
+      if (data.user && data.user.identities && data.user.identities.length === 0) throw new Error('Dit e-mailadres heeft al een account.');
+      return { id: data.session ? data.user.id : null };
+    },
+
+    // ----- Pushmeldingen (Web Push) -----
+    async pushStatus() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        return platform() === 'ios' && !isStandalone() ? 'needs-install' : 'unsupported';
+      }
+      if (Notification.permission === 'denied') return 'blocked';
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      return sub && Notification.permission === 'granted' ? 'on' : 'off';
+    },
+    async enablePush(vapidPublicKey) {
+      if (!('Notification' in window) || !('PushManager' in window)) throw new Error('Pushmeldingen worden op dit apparaat niet ondersteund.');
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('Meldingen zijn niet toegestaan. Zet ze aan in de instellingen van je browser of telefoon.');
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const key = urlB64ToUint8Array(vapidPublicKey);
+        try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
+        catch (e) { throw new Error('Pushmeldingen aanzetten mislukt: ' + (e.message || e)); }
+      }
+      await saveSub(sub);
+    },
+    async disablePush() {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) { must(await client.rpc('delete_push_subscription', { p_endpoint: sub.endpoint })); await sub.unsubscribe(); }
+    },
+    /** Na inloggen: koppel een bestaand abonnement van dit apparaat aan de ingelogde gebruiker (zonder te vragen). */
+    async syncPush() {
+      if (!('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) await saveSub(sub);
+    },
+    /** Bij uitloggen: dit apparaat krijgt geen meldingen meer voor de uitgelogde gebruiker. */
+    async removePush() {
+      if (!('PushManager' in window)) return;
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) await client.rpc('delete_push_subscription', { p_endpoint: sub.endpoint });
+    },
+    /** Laat de Edge Function "send-push" de nieuwe meldingen als pushbericht versturen. */
+    async sendPush() { await client.functions.invoke('send-push', { body: {} }); },
 
     /** Medewerkers aanmaken/wijzigen/verwijderen via de Edge Function "manage-users" (service-role zit alleen daar). */
     async manageUsers(action, payload) {

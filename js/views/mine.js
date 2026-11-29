@@ -2,6 +2,8 @@
 import * as store from '../store.js';
 import { today, fmtLong, relLabel } from '../util.js';
 import { shiftCard } from '../ui.js';
+import { installBannerHtml } from '../install.js';
+import { pushCardHtml } from '../pushui.js';
 
 export default {
   id: 'diensten',
@@ -20,6 +22,7 @@ export default {
       <section class="day-group${d === t ? ' is-today' : ''}" data-date="${d}" aria-label="${fmtLong(d)}">
         <header class="day-head"><h2>${fmtLong(d)}</h2><span class="rel">${relLabel(d)}</span></header>
         ${groups.get(d).length ? groups.get(d).map((s) => shiftCard(s, { showType: true })).join('') : '<div class="empty small">Geen diensten</div>'}
+        ${d === t ? `${installBannerHtml()}${pushCardHtml()}` : ''}
       </section>`).join('')}</div>`;
   },
   mount(root, me, params, { first }) {

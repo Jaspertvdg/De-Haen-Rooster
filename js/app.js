@@ -2,6 +2,8 @@
 import * as store from './store.js';
 import { esc } from './util.js';
 import { icon, toast, closeAllModals, openModal, field } from './ui.js';
+import { install, dismissInstallBanner, isStandalone } from './install.js';
+import { refreshPushState, pushHandlers, pushCardHtml } from './pushui.js';
 import { openShiftDetail } from './views/shiftdetail.js';
 import mine from './views/mine.js';
 import roster from './views/roster.js';
@@ -27,7 +29,6 @@ const $root = document.getElementById('root');
 let current = null;     // { id, params }
 let shellFor = null;    // user-id van de getekende shell
 let lastUnread = 0;
-let installEvent = null;
 
 // ---------- Router ----------
 function parseHash() {
@@ -38,6 +39,7 @@ function parseHash() {
 function route() {
   const me = store.me();
   if (!me) { shellFor = null; current = null; renderLogin(); return; }
+  if (!store.isActive(me)) { shellFor = null; current = null; renderPending(me); return; }
   let { id, params } = parseHash();
   if (!VIEWS[id] || (MANAGER_ONLY.has(id) && !store.isManager(me))) {
     history.replaceState(null, '', '#/diensten');
@@ -63,6 +65,8 @@ function renderLogin() {
       <div id="l-error" class="form-error" role="alert"></div>
       <button class="btn btn-primary btn-block" type="submit">Inloggen</button>
     </form>
+    ${store.isRemote() ? '<p class="login-alt">Nog geen account? <button type="button" class="link-btn" id="to-signup">Account aanmaken</button></p>' : ''}
+    ${isStandalone() ? '' : '<p class="login-alt"><button type="button" class="link-btn" id="to-install">App op je telefoon zetten</button></p>'}
     ${store.isRemote() ? '' : `<section class="demo-box" aria-label="Demo-accounts">
       <p><strong>Demo-accounts</strong> <span class="muted">(wachtwoord: dehaen)</span></p>
       <button type="button" class="link-btn" data-fill="lucas@dehaen.nl">Medewerker: lucas@dehaen.nl</button>
@@ -70,6 +74,8 @@ function renderLogin() {
     </section>`}
   </main>`;
   const form = document.getElementById('login-form');
+  document.getElementById('to-signup')?.addEventListener('click', renderSignup);
+  document.getElementById('to-install')?.addEventListener('click', () => install());
   document.querySelectorAll('[data-fill]').forEach((b) => b.addEventListener('click', () => {
     form.querySelector('#l-email').value = b.dataset.fill; form.querySelector('#l-pw').value = 'dehaen';
   }));
@@ -91,6 +97,68 @@ function renderLogin() {
   });
 }
 
+// ---------- Account aanmaken ----------
+function renderSignup() {
+  document.title = 'Account aanmaken – Rooster De Haen';
+  $root.innerHTML = `<main class="login">
+    <img class="login-logo" src="assets/logo.png" alt="De Haen" width="200" height="172">
+    <h1>Account aanmaken</h1>
+    <form id="signup-form" novalidate>
+      <div class="field"><label for="s-name">Naam</label><input id="s-name" type="text" autocomplete="name" maxlength="60" required></div>
+      <div class="field"><label for="s-email">E-mail</label><input id="s-email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></div>
+      <div class="field"><label for="s-pw">Wachtwoord</label><input id="s-pw" type="password" autocomplete="new-password" required><div class="field-hint">Minstens 8 tekens.</div></div>
+      <div class="field"><label for="s-pw2">Herhaal wachtwoord</label><input id="s-pw2" type="password" autocomplete="new-password" required></div>
+      <div id="s-error" class="form-error" role="alert"></div>
+      <button class="btn btn-primary btn-block" type="submit">Account aanmaken</button>
+    </form>
+    <p class="login-alt muted small">Na het aanmaken moet de bedrijfsmanager je account goedkeuren voordat je het rooster ziet.</p>
+    <p class="login-alt"><button type="button" class="link-btn" id="to-login">Terug naar inloggen</button></p>
+  </main>`;
+  document.getElementById('to-login').addEventListener('click', renderLogin);
+  const form = document.getElementById('signup-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const g = (id) => form.querySelector(id).value, err = document.getElementById('s-error');
+    const btn = form.querySelector('button[type=submit]');
+    const name = g('#s-name').trim(), email = g('#s-email').trim(), pw = g('#s-pw');
+    if (!name) { err.textContent = 'Vul je naam in.'; return; }
+    if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Vul een geldig e-mailadres in.'; return; }
+    if (pw.length < 8) { err.textContent = 'Een wachtwoord heeft minstens 8 tekens.'; return; }
+    if (pw !== g('#s-pw2')) { err.textContent = 'De wachtwoorden zijn niet gelijk.'; return; }
+    err.textContent = ''; btn.disabled = true; btn.textContent = 'Bezig…';
+    try {
+      const r = await store.signUp(name, email, pw);
+      if (r.confirmEmail) {
+        $root.querySelector('.login').innerHTML = `<img class="login-logo" src="assets/logo.png" alt="De Haen" width="200" height="172"><h1>Controleer je e-mail</h1>
+          <p class="muted" style="text-align:center">We hebben een bevestigingslink gestuurd naar ${esc(email)}. Klik daarop en log daarna in. Daarna moet de bedrijfsmanager je account nog goedkeuren.</p>
+          <button class="btn btn-primary btn-block" id="back">Naar inloggen</button>`;
+        document.getElementById('back').addEventListener('click', renderLogin);
+        return;
+      }
+      route();
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.textContent = 'Account aanmaken'; }
+  });
+}
+
+// ---------- Wachten op goedkeuring ----------
+function renderPending(me) {
+  const rejected = me.status === 'afgewezen';
+  document.title = 'Wachten op goedkeuring – Rooster De Haen';
+  $root.innerHTML = `<main class="login">
+    <img class="login-logo" src="assets/logo.png" alt="De Haen" width="200" height="172">
+    <h1>${rejected ? 'Aanmelding afgewezen' : 'Wacht op goedkeuring'}</h1>
+    <p class="muted" style="text-align:center;margin-bottom:18px">${rejected
+      ? `De bedrijfsmanager heeft je aanmelding afgewezen.${me.managerNote ? ` Opmerking: ${esc(me.managerNote)}` : ''}`
+      : `Hoi ${esc(me.name)}, je account is aangemaakt. De bedrijfsmanager moet het nog goedkeuren. Je krijgt hier automatisch toegang zodra dat is gebeurd.`}</p>
+    ${rejected ? '' : pushCardHtml({ full: true })}
+    <div class="stack" style="margin-top:14px">
+      ${rejected ? '' : '<button class="btn btn-secondary btn-block" id="recheck">Opnieuw controleren</button>'}
+      <button class="btn btn-ghost btn-block" data-action="logout">Uitloggen</button>
+    </div>
+  </main>`;
+  document.getElementById('recheck')?.addEventListener('click', async () => { await store.refresh(); const m = store.me(); if (m && store.isActive(m)) route(); else toast('Nog niet goedgekeurd'); });
+}
+
 // ---------- Shell ----------
 function drawShell(me) {
   shellFor = me.id;
@@ -105,7 +173,7 @@ function drawShell(me) {
       </div>
       <ul>${items.map((m) => `<li><a href="#/${m.id}" data-nav="${m.id}">${icon(m.icon, 22)}<span>${m.label}</span><span class="badge" data-badge="${m.id}" hidden></span></a></li>`).join('')}</ul>
       <div class="drawer-foot">
-        <button class="drawer-link" data-action="install" hidden>${icon('plus', 22)}<span>App installeren</span></button>
+        ${isStandalone() ? '' : `<button class="drawer-link" data-action="install">${icon('plus', 22)}<span>App installeren</span></button>`}
         ${store.isRemote() ? `<button class="drawer-link" data-action="password">${icon('ban', 22)}<span>Wachtwoord wijzigen</span></button>` : ''}
         <button class="drawer-link" data-action="logout">${icon('logout', 22)}<span>Uitloggen</span></button>
       </div>
@@ -123,7 +191,6 @@ function drawShell(me) {
       <main id="view" class="view" tabindex="-1"></main>
     </div>
   </div>`;
-  if (installEvent) $root.querySelector('[data-action="install"]').hidden = false;
 }
 
 function setNav(open) {
@@ -145,7 +212,7 @@ function renderView(first = false) {
   document.getElementById('tb-title').textContent = view.title;
   document.getElementById('tb-actions').innerHTML = view.actions(me);
   const el = document.getElementById('view');
-  el.innerHTML = view.render(me, current.params);
+  el.innerHTML = view.render(me, current.params, first);
   $root.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === current.id ? 'page' : 'false'));
   // badges: openstaande verzoeken (manager) en ongelezen meldingen
   const pending = store.isManager(me) ? store.pendingCounts().total : 0;
@@ -167,7 +234,9 @@ const globalHandlers = {
   async logout() { await store.logout(); closeAllModals(); history.replaceState(null, '', location.pathname); location.reload(); },
   password() { setNav(false); openPasswordForm(); },
   'open-shift': (el) => openShiftDetail(el.dataset.id),
-  async install() { if (installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; document.querySelector('[data-action="install"]').hidden = true; } },
+  install: () => install(),
+  'install-dismiss': () => dismissInstallBanner(),
+  ...pushHandlers,
 };
 const handlerFor = (name) => (VIEWS[current?.id]?.handlers?.[name]) || globalHandlers[name];
 
@@ -191,7 +260,8 @@ document.addEventListener('change', async (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && store.me()) { await store.refresh(); renderView(); } });
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; const b = document.querySelector('[data-action="install"]'); if (b) b.hidden = false; });
+document.addEventListener('install-available', () => renderView());
+document.addEventListener('push-state', () => renderView());
 
 // ---------- Wachtwoord wijzigen (Supabase) ----------
 function openPasswordForm() {
@@ -222,8 +292,14 @@ function renderFatal(e) {
 (async function boot() {
   try { await store.init(); } catch (e) { renderFatal(e); return; }
   store.onError((msg) => toast(`Opslaan mislukt: ${msg}`, 'error'));
-  store.subscribe(() => renderView());
+  store.subscribe(() => {
+    const me = store.me();
+    if (me && !store.isActive(me)) { renderPending(me); return; }
+    if (me && !current) { route(); return; } // net goedgekeurd
+    renderView();
+  });
   route();
+  refreshPushState();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => { /* offline-modus niet beschikbaar */ });
   }

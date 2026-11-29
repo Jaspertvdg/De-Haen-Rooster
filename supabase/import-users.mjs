@@ -21,13 +21,13 @@ for (const p of staff) {
   const password = pw();
   const res = await fetch(`${url}/auth/v1/admin/users`, {
     method: 'POST', headers: H,
-    body: JSON.stringify({ email: p.email, password, email_confirm: true, user_metadata: { name: p.name }, app_metadata: { role: p.role, dept: p.dept } }),
+    body: JSON.stringify({ email: p.email, password, email_confirm: true, user_metadata: { name: p.name }, app_metadata: { role: p.role, dept: p.dept, approved: true } }),
   });
   const body = await res.json();
   if (!res.ok) { console.error(`✗ ${p.name} (${p.email}): ${body.msg || body.message || res.status}`); continue; }
   const r2 = await fetch(`${url}/rest/v1/profiles`, {
     method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ id: body.id, email: p.email, name: p.name, role: p.role, dept: p.role === 'manager' ? null : p.dept }),
+    body: JSON.stringify({ id: body.id, email: p.email, name: p.name, role: p.role, dept: p.role === 'manager' ? null : p.dept, status: 'goedgekeurd', decided_at: new Date().toISOString() }),
   });
   if (!r2.ok) { console.error(`✗ profiel ${p.name}: ${await r2.text()}`); continue; }
   rows.push({ naam: p.name, email: p.email, wachtwoord: password });

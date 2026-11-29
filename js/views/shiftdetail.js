@@ -1,6 +1,6 @@
 // Detailscherm van een dienst (bottom sheet) met acties
 import * as store from '../store.js';
-import { esc, fmtLong, today, fmtHours, netMinutes, fmtRange } from '../util.js';
+import { esc, fmtLong, today, fmtHours, netMinutes, shiftTime } from '../util.js';
 import { TYPES, WORK_TYPES, SWAP_LABEL } from '../constants.js';
 import { openModal } from '../ui.js';
 import { openShiftForm } from './shiftform.js';
@@ -17,9 +17,9 @@ export function openShiftDetail(id) {
   const swap = s.derived ? null : store.swapFor(s.id);
   const rows = [
     ['Datum', fmtLong(s.date)],
-    ['Tijd', s.allDay ? 'Hele dag' : fmtRange(s.start, s.end)],
+    ['Tijd', shiftTime(s)],
     s.type === 'agenda' ? ['Omschrijving', esc(s.description)] : ['Medewerker', esc(store.userName(s.userId))],
-    work && !s.allDay ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
+    work && !s.allDay && !s.untilClose ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
     s.note ? [s.derived ? 'Reden' : 'Notitie', esc(s.note)] : null,
     swap ? ['Ruil', `${SWAP_LABEL[swap.status]}${swap.toUser ? ` (${esc(store.userName(swap.toUser))})` : ' (open aanbod)'}`] : null,
   ].filter(Boolean);

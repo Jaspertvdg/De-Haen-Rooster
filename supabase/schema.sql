@@ -1,25 +1,32 @@
 -- Rooster De Haen – databaseschema voor Supabase (Postgres + Auth + Row Level Security)
--- Plak dit hele bestand in Supabase → SQL Editor en klik op Run. Eenmalig uitvoeren op een lege database.
--- LET OP: dit schema is niet door mij tegen een echt Supabase-project uitgevoerd; controleer de uitvoer op fouten.
+-- Voor een NIEUW, leeg project: plak dit hele bestand in Supabase → SQL Editor en klik op Run.
+-- Heb je eerder een oudere versie van dit schema uitgevoerd? Gebruik dan supabase/migrations/002_accounts_push.sql.
+-- LET OP: niet door mij tegen een echt Supabase-project uitgevoerd; controleer de uitvoer op fouten.
 
-create type shift_type   as enum ('agenda','bediening','keuken','spoelkeuken','improductief','beschikbaar','onbeschikbaar');
+create type shift_type     as enum ('agenda','bediening','keuken','spoelkeuken','improductief','beschikbaar','onbeschikbaar');
 create type request_status as enum ('in_afwachting','goedgekeurd','afgewezen');
-create type swap_status  as enum ('aangeboden','geaccepteerd','goedgekeurd','afgewezen');
+create type swap_status    as enum ('aangeboden','geaccepteerd','goedgekeurd','afgewezen');
 
--- users: koppeling met Supabase Auth (e-mail + wachtwoord)
+-- users: koppeling met Supabase Auth (e-mail + wachtwoord). Nieuwe accounts wachten op goedkeuring van een manager.
 create table profiles (
-  id        uuid primary key references auth.users(id) on delete cascade,
-  name      text not null,
-  email     text not null unique,
-  role      text not null default 'medewerker' check (role in ('medewerker','manager')),
-  dept      text check (dept in ('bediening','keuken','spoelkeuken'))
+  id            uuid primary key references auth.users(id) on delete cascade,
+  name          text not null,
+  email         text not null unique,
+  role          text not null default 'medewerker' check (role in ('medewerker','manager')),
+  dept          text check (dept in ('bediening','keuken','spoelkeuken')),
+  status        request_status not null default 'in_afwachting',
+  requested_at  timestamptz not null default now(),
+  decided_at    timestamptz,
+  decided_by    uuid references profiles(id),
+  manager_note  text not null default ''
 );
 
 create table shifts (
   id          uuid primary key default gen_random_uuid(),
   date        date not null,
   start_time  time,
-  end_time    time,
+  end_time    time,                          -- leeg bij "hele dag" en bij "tot sluit"
+  until_close boolean not null default false, -- eindtijd nog niet bekend: tot sluit
   type        shift_type not null,
   user_id     uuid references profiles(id) on delete cascade,   -- null bij agenda
   all_day     boolean not null default false,
@@ -65,6 +72,7 @@ create table time_entries (
   date          date not null,
   start_time    time not null,
   end_time      time not null,
+  break_min     int  not null default 0 check (break_min >= 0),   -- onbetaalde pauze in minuten
   status        request_status not null default 'in_afwachting',
   auto_approved boolean not null default false,
   submitted_at  timestamptz not null default now(),
@@ -80,7 +88,16 @@ create table notifications (
   text       text not null,
   link       text not null default '',
   created_at timestamptz not null default now(),
-  read       boolean not null default false
+  read       boolean not null default false,
+  pushed_at  timestamptz                      -- gezet door de Edge Function send-push
+);
+
+create table push_subscriptions (             -- één rij per apparaat/browser
+  endpoint   text primary key,
+  user_id    uuid not null references profiles(id) on delete cascade,
+  p256dh     text not null,
+  auth_key   text not null,
+  created_at timestamptz not null default now()
 );
 
 create table settings (            -- één rij
@@ -89,71 +106,134 @@ create table settings (            -- één rij
 );
 insert into settings default values;
 
--- ---------- Row Level Security ----------
-create function is_manager() returns boolean language sql stable security definer as
-$$ select exists (select 1 from profiles where id = auth.uid() and role = 'manager') $$;
+alter table profiles           enable row level security;
+alter table shifts             enable row level security;
+alter table unavailability     enable row level security;
+alter table swap_requests      enable row level security;
+alter table time_entries       enable row level security;
+alter table notifications      enable row level security;
+alter table push_subscriptions enable row level security;
+alter table settings           enable row level security;
 
-alter table profiles       enable row level security;
-alter table shifts         enable row level security;
-alter table unavailability enable row level security;
-alter table swap_requests  enable row level security;
-alter table time_entries   enable row level security;
-alter table notifications  enable row level security;
-alter table settings       enable row level security;
+-- ---------- Hulpfuncties ----------
+create or replace function is_approved() returns boolean language sql stable security definer set search_path = public as
+$$ select exists (select 1 from profiles where id = auth.uid() and status = 'goedgekeurd') $$;
 
-create policy "profiles lezen"   on profiles for select to authenticated using (true);
-create policy "profiles beheren" on profiles for all    to authenticated using (is_manager()) with check (is_manager());
+create or replace function is_manager() returns boolean language sql stable security definer set search_path = public as
+$$ select exists (select 1 from profiles where id = auth.uid() and role = 'manager' and status = 'goedgekeurd') $$;
 
-create policy "rooster lezen"    on shifts for select to authenticated using (true);
-create policy "rooster beheren"  on shifts for all    to authenticated using (is_manager()) with check (is_manager());
+-- Pushabonnementen worden via deze functies bewaard, zodat een toestel dat van gebruiker wisselt (gedeelde telefoon)
+-- netjes aan de nieuwe gebruiker wordt gekoppeld.
+create or replace function save_push_subscription(p_endpoint text, p_p256dh text, p_auth text) returns void
+language sql security definer set search_path = public as $$
+  insert into push_subscriptions (endpoint, user_id, p256dh, auth_key) values (p_endpoint, auth.uid(), p_p256dh, p_auth)
+  on conflict (endpoint) do update set user_id = auth.uid(), p256dh = excluded.p256dh, auth_key = excluded.auth_key
+$$;
+create or replace function delete_push_subscription(p_endpoint text) returns void
+language sql security definer set search_path = public as $$
+  delete from push_subscriptions where endpoint = p_endpoint and user_id = auth.uid()
+$$;
 
--- goedgekeurde onbeschikbaarheid is zichtbaar in het rooster voor iedereen
-create policy "onb lezen"   on unavailability for select to authenticated using (status = 'goedgekeurd' or user_id = auth.uid() or is_manager());
-create policy "onb indienen" on unavailability for insert to authenticated with check (user_id = auth.uid() and status = 'in_afwachting');
-create policy "onb intrekken" on unavailability for delete to authenticated using ((user_id = auth.uid() and status = 'in_afwachting') or is_manager());
-create policy "onb beslissen" on unavailability for update to authenticated using (is_manager()) with check (is_manager());
+-- ---------- Rechten per rol (Row Level Security) ----------
+-- Niet-goedgekeurde accounts zien en doen niets, behalve hun eigen profiel lezen.
+drop policy if exists "profiles lezen"   on profiles;
+drop policy if exists "profiles beheren" on profiles;
+create policy "profiles lezen"   on profiles for select to authenticated
+  using (id = auth.uid() or (is_approved() and (status = 'goedgekeurd' or is_manager())));
+create policy "profiles beheren" on profiles for all to authenticated using (is_manager()) with check (is_manager());
 
+drop policy if exists "rooster lezen"   on shifts;
+drop policy if exists "rooster beheren" on shifts;
+create policy "rooster lezen"   on shifts for select to authenticated using (is_approved());
+create policy "rooster beheren" on shifts for all    to authenticated using (is_manager()) with check (is_manager());
+
+-- goedgekeurde onbeschikbaarheid is zichtbaar in het rooster voor iedereen (goedgekeurd)
+drop policy if exists "onb lezen"     on unavailability;
+drop policy if exists "onb indienen"  on unavailability;
+drop policy if exists "onb intrekken" on unavailability;
+drop policy if exists "onb beslissen" on unavailability;
+create policy "onb lezen"     on unavailability for select to authenticated using (is_approved() and (status = 'goedgekeurd' or user_id = auth.uid() or is_manager()));
+create policy "onb indienen"  on unavailability for insert to authenticated with check (is_approved() and user_id = auth.uid() and status = 'in_afwachting');
+create policy "onb intrekken" on unavailability for delete to authenticated using ((is_approved() and user_id = auth.uid() and status = 'in_afwachting') or is_manager());
+create policy "onb beslissen" on unavailability for update to authenticated using (is_manager());
+
+drop policy if exists "ruil lezen"     on swap_requests;
+drop policy if exists "ruil aanmaken"  on swap_requests;
+drop policy if exists "ruil bijwerken" on swap_requests;
+drop policy if exists "ruil intrekken" on swap_requests;
 create policy "ruil lezen" on swap_requests for select to authenticated
-  using (from_user = auth.uid() or to_user = auth.uid() or (to_user is null and status = 'aangeboden') or is_manager());
-create policy "ruil aanmaken" on swap_requests for insert to authenticated with check (from_user = auth.uid());
+  using (is_approved() and (from_user = auth.uid() or to_user = auth.uid() or (to_user is null and status = 'aangeboden') or is_manager()));
+create policy "ruil aanmaken" on swap_requests for insert to authenticated with check (is_approved() and from_user = auth.uid());
 create policy "ruil bijwerken" on swap_requests for update to authenticated
-  using (from_user = auth.uid() or to_user = auth.uid() or (to_user is null and status = 'aangeboden') or is_manager());
-create policy "ruil intrekken" on swap_requests for delete to authenticated using (from_user = auth.uid() or is_manager());
+  using (is_approved() and (from_user = auth.uid() or to_user = auth.uid() or (to_user is null and status = 'aangeboden') or is_manager()));
+create policy "ruil intrekken" on swap_requests for delete to authenticated using (is_approved() and (from_user = auth.uid() or is_manager()));
 
-create policy "uren lezen"   on time_entries for select to authenticated using (user_id = auth.uid() or is_manager());
-create policy "uren invoeren" on time_entries for insert to authenticated with check (user_id = auth.uid());
-create policy "uren wijzigen" on time_entries for update to authenticated using (user_id = auth.uid() or is_manager());
-create policy "uren verwijderen" on time_entries for delete to authenticated using (user_id = auth.uid() or is_manager());
+drop policy if exists "uren lezen"       on time_entries;
+drop policy if exists "uren invoeren"    on time_entries;
+drop policy if exists "uren wijzigen"    on time_entries;
+drop policy if exists "uren verwijderen" on time_entries;
+create policy "uren lezen"       on time_entries for select to authenticated using (is_approved() and (user_id = auth.uid() or is_manager()));
+create policy "uren invoeren"    on time_entries for insert to authenticated with check (is_approved() and user_id = auth.uid());
+create policy "uren wijzigen"    on time_entries for update to authenticated using (is_approved() and (user_id = auth.uid() or is_manager()));
+create policy "uren verwijderen" on time_entries for delete to authenticated using (is_approved() and (user_id = auth.uid() or is_manager()));
 
+drop policy if exists "meldingen lezen"     on notifications;
+drop policy if exists "meldingen bijwerken" on notifications;
+drop policy if exists "meldingen aanmaken"  on notifications;
 create policy "meldingen lezen"     on notifications for select to authenticated using (user_id = auth.uid());
 create policy "meldingen bijwerken" on notifications for update to authenticated using (user_id = auth.uid());
-create policy "meldingen aanmaken"  on notifications for insert to authenticated with check (true);
+create policy "meldingen aanmaken"  on notifications for insert to authenticated with check (is_approved());
 
-create policy "instellingen lezen"  on settings for select to authenticated using (true);
+drop policy if exists "push lezen" on push_subscriptions;
+create policy "push lezen" on push_subscriptions for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists "instellingen lezen"    on settings;
+drop policy if exists "instellingen wijzigen" on settings;
+create policy "instellingen lezen"    on settings for select to authenticated using (is_approved());
 create policy "instellingen wijzigen" on settings for update to authenticated using (is_manager());
 
 -- ---------- Profiel automatisch aanmaken bij een nieuwe inlog ----------
--- De allereerste gebruiker wordt bedrijfsmanager. Daarna: rol en afdeling komen uit app_metadata
--- (alleen instelbaar via de admin-API/Edge Function, niet door de gebruiker zelf).
-create function handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
-declare v_role text;
+-- De allereerste gebruiker wordt bedrijfsmanager (goedgekeurd). Accounts die een manager via de app/Edge Function
+-- aanmaakt (app_metadata.approved = true) zijn meteen goedgekeurd. Iedere andere aanmelding wacht op goedkeuring
+-- en krijgt rol "medewerker"; rol en afdeling stelt de manager dan zelf in.
+create or replace function handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
+declare v_role text; v_status request_status; v_dept text;
 begin
-  if not exists (select 1 from profiles) then v_role := 'manager';
-  else v_role := case when new.raw_app_meta_data->>'role' = 'manager' then 'manager' else 'medewerker' end;
+  if not exists (select 1 from profiles) then
+    v_role := 'manager'; v_status := 'goedgekeurd'; v_dept := null;
+  elsif new.raw_app_meta_data->>'approved' = 'true' then
+    v_role := case when new.raw_app_meta_data->>'role' = 'manager' then 'manager' else 'medewerker' end;
+    v_status := 'goedgekeurd';
+    v_dept := case when v_role = 'manager' then null else nullif(new.raw_app_meta_data->>'dept', '') end;
+  else
+    v_role := 'medewerker'; v_status := 'in_afwachting'; v_dept := null;
   end if;
-  insert into profiles (id, email, name, role, dept)
+  insert into profiles (id, email, name, role, dept, status, decided_at)
   values (
     new.id, new.email,
     coalesce(nullif(new.raw_user_meta_data->>'name', ''), initcap(split_part(new.email, '@', 1))),
-    v_role,
-    case when v_role = 'manager' then null else nullif(new.raw_app_meta_data->>'dept', '') end
+    v_role, v_dept, v_status, case when v_status = 'goedgekeurd' then now() end
   ) on conflict (id) do nothing;
   return new;
 end $$;
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
+
+-- Nieuwe aanmelding → melding voor alle managers (de app stuurt daarna de pushmelding)
+create or replace function notify_managers_new_account() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'in_afwachting' then
+    insert into notifications (user_id, text, link)
+    select id, new.name || ' heeft een account aangemaakt en wacht op goedkeuring.', '#/goedkeuringen/aanmeldingen'
+    from profiles where role = 'manager' and status = 'goedgekeurd';
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_profile_created on profiles;
+create trigger on_profile_created after insert on profiles for each row execute function notify_managers_new_account();
 
 -- ---------- Toegang via de Data API ----------
 -- Alleen ingelogde gebruikers (rol "authenticated"); wat ze mogen zien/doen bepalen de RLS-regels hierboven.
--- Zo werkt dit schema ook als "Grant API access to new tables automatically" bij het maken van het project uit stond.
+-- Zo werkt dit ook als "Grant API access to new tables automatically" bij het maken van het project uit stond.
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;

@@ -296,3 +296,18 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
   .tb-logo { display: none; }
   .tb-title { font-size: 16px; }
 }
+
+/* ---------- Banners, installeren, aanmelden ---------- */
+.banner { display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 14px; margin: 4px 0 12px; border-left: 6px solid var(--red); }
+.banner-ico { color: var(--red); display: grid; place-items: center; }
+.banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.banner-text small { color: var(--muted); font-size: 13px; }
+.banner .btn-sm { flex: none; }
+.banner-x { width: 36px; height: 36px; flex: none; }
+.btn-sm { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.login-alt { text-align: center; margin-top: 14px; font-size: 14px; }
+.install-help { text-align: left; }
+.install-icon { display: block; border-radius: 16px; margin: 0 auto 12px; box-shadow: 0 1px 4px rgba(0, 0, 0, .2); }
+.install-help ol { padding-left: 22px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.install-help p { margin: 8px 0; }
+.switch-row small { font-weight: 400; }
