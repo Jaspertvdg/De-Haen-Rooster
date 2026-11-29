@@ -151,3 +151,9 @@ begin
   return new;
 end $$;
 create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
+
+-- ---------- Toegang via de Data API ----------
+-- Alleen ingelogde gebruikers (rol "authenticated"); wat ze mogen zien/doen bepalen de RLS-regels hierboven.
+-- Zo werkt dit schema ook als "Grant API access to new tables automatically" bij het maken van het project uit stond.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
