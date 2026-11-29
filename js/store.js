@@ -16,7 +16,7 @@ const REMOTE = !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
 export const isRemote = () => REMOTE;
 const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
 let db = emptyDb();
-let remote = null, snap = null, flushing = false, dirty = false;
+let remote = null, snap = null, flushing = false, dirty = false, reloadAfterFlush = false;
 let sessionId = null;
 const subs = new Set();
 const errorSubs = new Set();
@@ -34,6 +34,7 @@ async function flush() {
   flushing = true;
   try {
     while (dirty) { dirty = false; const newNotes = await remote.sync(snap, db); if (newNotes) remote.sendPush().catch(() => {}); }
+    if (reloadAfterFlush) { reloadAfterFlush = false; await reload(); emit(); } // de database heeft intussen diensten gekoppeld
   } catch (e) {
     dirty = false;
     errorSubs.forEach((f) => f(remote.niceError(e)));
@@ -111,6 +112,49 @@ export const users = () => db.users.filter(isActive).sort((a, b) => a.name.local
 export const employees = () => users().filter((u) => u.role === 'medewerker');
 export const user = (id) => db.users.find((u) => u.id === id);
 export const userName = (id) => user(id)?.name ?? 'Onbekend';
+const firstName = (n) => String(n || '').trim().split(/\s+/)[0].toLowerCase();
+/** Naam bij een dienst: het account, of de voornaam uit het rooster zolang er nog geen account is gekoppeld. */
+export const displayName = (s) => (s.userId ? userName(s.userId) : s.personName || 'Onbekend');
+
+// ---- Diensten op voornaam (nog geen account) ----
+/** Diensten + onbeschikbare dagen die onder deze voornaam staan zonder account. */
+function unlinkedItems(name) {
+  const fn = firstName(name);
+  return {
+    shifts: db.shifts.filter((s) => !s.userId && s.personName && firstName(s.personName) === fn),
+    unav: db.unavailability.filter((r) => !r.userId && r.personName && firstName(r.personName) === fn),
+  };
+}
+/** Wat gebeurt er als dit account wordt goedgekeurd? Zelfde regel als de database: alleen koppelen bij een unieke voornaam. */
+export function accountLinkInfo(u) {
+  const fn = firstName(u.name);
+  const other = db.users.find((x) => x.id !== u.id && isActive(x) && firstName(x.name) === fn) || null;
+  const { shifts, unav } = unlinkedItems(u.name);
+  return { shifts: other ? 0 : shifts.length, unav: other ? 0 : unav.length, other };
+}
+/** Voornamen in het rooster zonder account (voor de manager). */
+export function unlinkedNames() {
+  const m = new Map();
+  const add = (n, key) => { const k = firstName(n); const e = m.get(k) || { name: n.trim(), shifts: 0, unav: 0 }; e[key]++; m.set(k, e); };
+  db.shifts.forEach((s) => { if (!s.userId && s.personName) add(s.personName, 'shifts'); });
+  db.unavailability.forEach((r) => { if (!r.userId && r.personName) add(r.personName, 'unav'); });
+  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+}
+/** Koppelt alles zonder account aan het goedgekeurde account met dezelfde (unieke) voornaam. Geeft het aantal diensten terug. */
+function linkRosterNames() {
+  const groups = {};
+  for (const u of db.users.filter(isActive)) (groups[firstName(u.name)] ||= []).push(u);
+  let n = 0;
+  for (const s of db.shifts) {
+    const g = !s.userId && s.personName ? groups[firstName(s.personName)] : null;
+    if (g && g.length === 1) { s.userId = g[0].id; s.personName = null; n++; }
+  }
+  for (const r of db.unavailability) {
+    const g = !r.userId && r.personName ? groups[firstName(r.personName)] : null;
+    if (g && g.length === 1) { r.userId = g[0].id; r.personName = null; }
+  }
+  return n;
+}
 
 export async function saveUser(data) {
   const email = data.email.trim().toLowerCase();
@@ -130,6 +174,7 @@ export async function saveUser(data) {
   } else {
     db.users.push({ id: uid(), name: data.name.trim(), email, password: data.password, role: data.role, dept });
   }
+  linkRosterNames();
   commit();
   return { ok: true };
 }
@@ -162,8 +207,14 @@ export function decideAccount(id, approve, { dept = null, role = 'medewerker', n
   const u = user(id);
   if (!u || u.status !== ST.WACHT) return;
   u.status = approve ? ST.OK : ST.NEE; u.decidedAt = Date.now(); u.decidedBy = me().id; u.managerNote = (note || '').trim();
-  if (approve) { u.role = role; u.dept = role === 'manager' ? null : dept; }
-  notify(id, approve ? 'Je account is goedgekeurd. Welkom bij Rooster De Haen!' : `Je aanmelding is afgewezen.${suffix(note)}`, '#/diensten');
+  let linked = 0;
+  if (approve) {
+    u.role = role; u.dept = role === 'manager' ? null : dept;
+    linked = accountLinkInfo(u).shifts; // vóór het koppelen tellen
+    // Supabase: de databasetrigger koppelt de diensten; daarna laden we de nieuwe stand (zie flush).
+    if (REMOTE) reloadAfterFlush = true; else linkRosterNames();
+  }
+  notify(id, approve ? `Je account is goedgekeurd. Welkom bij Rooster De Haen!${linked ? ` We hebben ${linked} diensten uit het rooster aan je gekoppeld.` : ''}` : `Je aanmelding is afgewezen.${suffix(note)}`, '#/diensten');
   commit();
 }
 
@@ -190,10 +241,10 @@ export function markAllRead(userId) { db.notifications.forEach((n) => { if (n.us
 
 // ---------- Diensten ----------
 export const shift = (id) => db.shifts.find((s) => s.id === id);
-export const byStart = (a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || toMin(a.start || '00:00') - toMin(b.start || '00:00') || userName(a.userId).localeCompare(userName(b.userId), 'nl');
+export const byStart = (a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || toMin(a.start || '00:00') - toMin(b.start || '00:00') || displayName(a).localeCompare(displayName(b), 'nl');
 
 function derivedUnav(r, date) {
-  return { id: `onb:${r.id}:${date}`, derived: true, unavId: r.id, type: 'onbeschikbaar', date, userId: r.userId, allDay: r.allDay, start: r.start, end: r.end, note: r.reason || '', description: '' };
+  return { id: `onb:${r.id}:${date}`, derived: true, unavId: r.id, type: 'onbeschikbaar', date, userId: r.userId, personName: r.personName || null, allDay: r.allDay, start: r.start, end: r.end, note: r.reason || '', description: '' };
 }
 /** Dienst op id; ook de afgeleide onbeschikbaarheids-regels ("onb:<id>:<datum>"). */
 export function entryById(id) {
@@ -238,7 +289,8 @@ export function saveShift(data) {
   const s = isNew ? { id: uid() } : shift(data.id);
   const before = isNew ? null : { ...s };
   Object.assign(s, {
-    date: data.date, type: data.type, userId: data.type === 'agenda' ? null : data.userId,
+    date: data.date, type: data.type, userId: data.type === 'agenda' ? null : data.userId || null,
+    personName: data.type === 'agenda' || data.userId ? null : data.personName || null,
     start: data.allDay ? '' : data.start, end: data.allDay || data.untilClose ? '' : data.end, untilClose: !!data.untilClose && !data.allDay,
     allDay: !!data.allDay, note: (data.note || '').trim(), description: (data.description || '').trim(),
   });

@@ -4,6 +4,14 @@ import { esc } from '../util.js';
 import { ROLES, DEPTS, TYPES } from '../constants.js';
 import { openModal, toast, field, icon, chip, confirmDialog } from '../ui.js';
 
+function unlinkedHtml() {
+  const list = store.unlinkedNames();
+  if (!list.length) return '';
+  return `<section class="card unlinked"><h2>Namen in het rooster zonder account</h2>
+    <p class="muted small">Zodra iemand zich aanmeldt met precies deze voornaam en jij het account goedkeurt, worden de diensten automatisch gekoppeld.</p>
+    <ul>${list.map((n) => `<li><strong>${esc(n.name)}</strong><span class="muted">${n.shifts} diensten${n.unav ? `, ${n.unav} periodes onbeschikbaar` : ''}</span></li>`).join('')}</ul></section>`;
+}
+
 export default {
   id: 'medewerkers',
   title: 'Medewerkers',
@@ -16,6 +24,7 @@ export default {
         <span class="emp-tags">${chip(u.dept ? DEPTS[u.dept] : 'Management', 'neutral')}${u.role === 'manager' ? chip('Manager', 'me') : ''}</span>
       </button>`).join('')}
       </div>
+      ${unlinkedHtml()}
       ${store.isRemote() ? '' : '<p class="demo-reset"><button class="link-btn" data-action="demo-reset">Voorbeelddata opnieuw laden</button></p>'}`;
   },
   handlers: {

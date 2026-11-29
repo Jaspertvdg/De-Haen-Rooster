@@ -7,7 +7,7 @@ import { openModal, confirmDialog, toast, field, alertBox, icon } from '../ui.js
 export function openShiftForm({ date, shiftId = null }) {
   const editing = shiftId ? store.shift(shiftId) : null;
   const st = {
-    date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '',
+    date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '', personName: editing?.personName || '',
     start: editing?.start || '17:00', end: editing?.end || '22:00',
     note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false,
   };
@@ -40,7 +40,8 @@ export function openShiftForm({ date, shiftId = null }) {
 
   function employeeOptions() {
     const groups = [...Object.entries(DEPTS), [null, 'Management']];
-    return `<option value="">Kies een medewerker…</option>` + groups.map(([d, label]) => {
+    const open = st.personName ? `<option value="name:${esc(st.personName)}" selected>${esc(st.personName)} (nog geen account)</option>` : '';
+    return `<option value="">Kies een medewerker…</option>${open}` + groups.map(([d, label]) => {
       const list = store.users().filter((u) => (u.dept || null) === d);
       return list.length ? `<optgroup label="${label}">${list.map((u) => `<option value="${u.id}"${u.id === st.userId ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</optgroup>` : '';
     }).join('');
@@ -71,7 +72,10 @@ export function openShiftForm({ date, shiftId = null }) {
 
   function read() {
     const g = (id) => $(id);
-    if (g('#sf-user')) st.userId = g('#sf-user').value;
+    if (g('#sf-user')) {
+      const v = g('#sf-user').value;
+      if (v.startsWith('name:')) { st.userId = ''; st.personName = v.slice(5); } else { st.userId = v; st.personName = ''; }
+    }
     if (g('#sf-start')) st.start = g('#sf-start').value;
     if (g('#sf-end')) st.end = g('#sf-end').value;
     if (g('#sf-close')) st.untilClose = g('#sf-close').checked;
@@ -131,7 +135,7 @@ export function openShiftForm({ date, shiftId = null }) {
     if (!st.type) return showError('Kies eerst een type.');
     if (st.type === 'agenda') {
       if (!st.description.trim()) return showError('Vul een omschrijving in.');
-    } else if (!st.userId) return showError('Kies een medewerker.');
+    } else if (!st.userId && !st.personName) return showError('Kies een medewerker.');
     if (!st.allDay) {
       if (!st.start || (!st.end && !st.untilClose)) return showError(st.untilClose ? 'Vul een begintijd in.' : 'Vul een begin- en eindtijd in.');
       if (!st.untilClose && st.start === st.end) return showError('Begin- en eindtijd mogen niet gelijk zijn.');
@@ -141,7 +145,7 @@ export function openShiftForm({ date, shiftId = null }) {
       const ok = await confirmDialog({ title: 'Let op', message: `${w.join(' ')} Toch opslaan?`, confirm: 'Toch opslaan' });
       if (!ok) return;
     }
-    store.saveShift({ id: editing?.id, date: st.date, type: st.type, userId: st.userId, start: st.start, end: st.end, untilClose: st.untilClose, note: st.note, allDay: st.allDay, description: st.description });
+    store.saveShift({ id: editing?.id, date: st.date, type: st.type, userId: st.userId, personName: st.personName, start: st.start, end: st.end, untilClose: st.untilClose, note: st.note, allDay: st.allDay, description: st.description });
     toast(editing ? 'Dienst gewijzigd' : `Dienst toegevoegd op ${fmtDM(st.date)}`, 'ok');
     m.close(true);
   }

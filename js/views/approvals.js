@@ -53,11 +53,19 @@ function entryCard(e) {
   </article>`;
 }
 
+function linkInfoHtml(u) {
+  const i = store.accountLinkInfo(u);
+  if (i.other) return alertBox(`Er is al een account met de voornaam <strong>${esc(i.other.name.split(' ')[0])}</strong> (${esc(i.other.email)}). Is dit een andere persoon, dan worden er geen diensten automatisch gekoppeld.`);
+  if (i.shifts || i.unav) return `<p class="link-info">✓ Bij goedkeuring worden <strong>${i.shifts} diensten</strong>${i.unav ? ` en ${i.unav} periodes onbeschikbaarheid` : ''} uit het rooster aan ${esc(u.name)} gekoppeld.</p>`;
+  return '<p class="req-sub">Er staan geen diensten onder deze voornaam in het rooster.</p>';
+}
+
 function accountCard(u) {
   return `<article class="card req approval">
     <header class="req-head"><strong>${esc(u.name)}</strong>${chip('Nieuw account', 'wacht')}</header>
     <div class="req-line">${esc(u.email)}</div>
     <p class="req-sub">Aangemeld ${u.requestedAt ? fmtStamp(u.requestedAt) : ''}</p>
+    ${linkInfoHtml(u)}
     <div class="row2" style="margin-top:10px">
       <div class="field"><label for="ac-dept-${u.id}">Afdeling</label><select id="ac-dept-${u.id}" class="ac-dept">${Object.entries(DEPTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
       <div class="field"><label for="ac-role-${u.id}">Rol</label><select id="ac-role-${u.id}" class="ac-role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>

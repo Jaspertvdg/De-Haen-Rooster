@@ -36,7 +36,7 @@ export function shiftCard(s, { showType = false, you = null } = {}) {
   const tijd = shiftTime(s);
   const titel = s.type === 'agenda'
     ? `<span class="shift-time">${tijd}</span> <span class="shift-name">${s.allDay ? '– ' : ''}${esc(s.description)}</span>`
-    : `<span class="shift-time">${tijd}</span> <span class="shift-name">${esc(store.userName(s.userId))}</span>`;
+    : `<span class="shift-time">${tijd}</span> <span class="shift-name">${esc(store.displayName(s))}</span>`;
   const meta = [];
   if (showType) meta.push(t.label);
   if (s.note) meta.push(esc(s.note));

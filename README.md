@@ -33,7 +33,7 @@ In demo-modus wordt voorbeelddata (ruim 3 weken rooster, aanvragen, ruilverzoeke
 1. **Project maken** op <https://supabase.com> (kies een regio in de EU, bijv. Frankfurt).
 2. **Database inrichten** (Supabase → *SQL Editor*, plakken, *Run*):
    - Nieuw, leeg project: `supabase/schema.sql`.
-   - Heb je een oudere versie van het schema al uitgevoerd? Draai dan alleen `supabase/migrations/002_accounts_push.sql`. Bestaande accounts blijven werken.
+   - Heb je een oudere versie van het schema al uitgevoerd? Draai dan de migraties in `supabase/migrations/` die je nog niet hebt gedraaid, op volgorde (`002_accounts_push.sql`, daarna `003_rooster_namen.sql`). Bestaande accounts blijven werken.
 3. **Eerste manager:** *Authentication → Users → Add user* (e-mail + wachtwoord, "Auto Confirm User" aan). Maak dit account **voordat** je aanmelden aanzet: de allereerste gebruiker wordt automatisch bedrijfsmanager.
 4. **Aanmelden:** *Authentication → Sign In / Providers*: laat "Allow new users to sign up" **aan** en zet "Confirm email" **uit** (de ingebouwde mailservice van Supabase verstuurt maar een paar mails per uur). Nieuwe aanmeldingen zien niets totdat een manager ze goedkeurt.
 5. **Edge Functions plaatsen** (Supabase-website: *Edge Functions → Deploy a new function → Via Editor*, of met de CLI):
@@ -48,6 +48,22 @@ In demo-modus wordt voorbeelddata (ruim 3 weken rooster, aanvragen, ruilverzoeke
 7. **Medewerkers:** laat ze zelf een account aanmaken (inlogscherm → "Account aanmaken") en keur ze goed onder Goedkeuringen → Aanmeldingen, of maak ze aan via menu → Medewerkers → "+", of alle 19 tegelijk met `supabase/import-users.mjs` (pas eerst `supabase/staff.json` aan). Iedereen kan het wachtwoord wijzigen via menu → Wachtwoord wijzigen.
 
 Zo werkt het intern: `js/store.js` houdt de gegevens in het geheugen, `js/remote.js` vertaalt naar de tabellen en schrijft alleen gewijzigde rijen weg (nieuw = `insert`, gewijzigd = `update`, weg = `delete`). Mislukt een schrijfactie, dan toont de app een melding en wordt de stand van de server opnieuw geladen. Elke 30 seconden en bij terugkeren naar de app wordt de nieuwste stand opgehaald. De Supabase-bibliotheek staat in `vendor/` (v2.119.0).
+
+### Rooster uit Excel importeren
+
+`supabase/import-rooster.sql` bevat het rooster uit `Rooster de Haen.xlsx`: week 22 t/m 51 van 2026 (1 juni t/m 20 december), omgezet naar diensten. Uitvoeren (na migratie 003): Supabase → SQL Editor → plakken → Run. Het script stopt zonder iets toe te voegen als je het een tweede keer draait of er al diensten in die periode staan.
+
+Zo is het Excel-bestand gelezen:
+- Twee cellen per dag: begintijd en eindtijd. `18.00` + `22.00` = dienst van 18:00 tot 22:00.
+- Eindtijd `sluit` = **tot sluit**.
+- Eindtijd `afwas` = dienst bij de **spoelkeuken**, tot sluit. Eindtijd `keuken` = dienst in de **keuken**, tot sluit.
+- Eindtijd als tekst bij een feest of locatie (`20.00 kelder`, `20.30 party`, `19.30 feest`) = tot sluit, met die tekst als notitie. Een begintijd zonder eindtijd = tot sluit.
+- `x` = die dag niet beschikbaar: goedgekeurde onbeschikbaarheid (opeenvolgende dagen als één periode).
+- De regel "Bijzonder" (Gesloten, Big band, repair club, kelder feest, ...) = agenda-items voor de hele dag.
+- Afdeling per persoon: Nils en Tom keuken, Alec, Lize en Milo spoelkeuken, de rest bediening.
+- Niet overgenomen (onduidelijk): Nils op 29 oktober (`Werken` zonder tijd) en Jasper op 20 november (alleen `sluit`, geen begintijd).
+
+**Koppelen op voornaam.** De diensten staan eerst onder alleen de voornaam. Wie een account aanmaakt vult alleen zijn voornaam in; zodra de manager dat account goedkeurt, worden alle diensten en onbeschikbare dagen met die voornaam (hoofdletters maken niet uit) aan het account gekoppeld. Bestaat er al een goedgekeurd account met die voornaam, dan gebeurt het koppelen meteen aan het eind van het importscript. Hoort een voornaam bij twee accounts, dan wordt er niets gekoppeld en waarschuwt de goedkeuringskaart de manager. Onder Medewerkers staat een lijst met namen in het rooster die nog geen account hebben.
 
 ### Aanmelden met goedkeuring
 
@@ -81,7 +97,7 @@ js/seed.js                  voorbeelddata
 js/util.js                  datum-/tijdhulpjes (NL)
 js/ui.js, js/constants.js   iconen, modals, kaarten; afdelingskleuren
 js/views/                   schermen (mine, roster, shiftform, availability, swaps, hours, approvals, employees, notifications)
-supabase/                   schema.sql, migrations/, functions/ (manage-users, send-push), import-users.mjs, staff.json
+supabase/                   schema.sql, migrations/, functions/ (manage-users, send-push), import-rooster.sql, import-users.mjs, staff.json
 vendor/                     supabase-js (UMD)
 assets/                     logo + app-iconen
 ```

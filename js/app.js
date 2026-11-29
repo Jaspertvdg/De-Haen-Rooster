@@ -104,7 +104,7 @@ function renderSignup() {
     <img class="login-logo" src="assets/logo.png" alt="De Haen" width="200" height="172">
     <h1>Account aanmaken</h1>
     <form id="signup-form" novalidate>
-      <div class="field"><label for="s-name">Naam</label><input id="s-name" type="text" autocomplete="name" maxlength="60" required></div>
+      <div class="field"><label for="s-name">Voornaam</label><input id="s-name" type="text" autocomplete="given-name" maxlength="30" required><div class="field-hint">Alleen je voornaam, zoals in het rooster. Daarmee koppelen we je diensten automatisch aan je account.</div></div>
       <div class="field"><label for="s-email">E-mail</label><input id="s-email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></div>
       <div class="field"><label for="s-pw">Wachtwoord</label><input id="s-pw" type="password" autocomplete="new-password" required><div class="field-hint">Minstens 8 tekens.</div></div>
       <div class="field"><label for="s-pw2">Herhaal wachtwoord</label><input id="s-pw2" type="password" autocomplete="new-password" required></div>
@@ -120,8 +120,10 @@ function renderSignup() {
     e.preventDefault();
     const g = (id) => form.querySelector(id).value, err = document.getElementById('s-error');
     const btn = form.querySelector('button[type=submit]');
-    const name = g('#s-name').trim(), email = g('#s-email').trim(), pw = g('#s-pw');
-    if (!name) { err.textContent = 'Vul je naam in.'; return; }
+    const raw = g('#s-name').trim(), email = g('#s-email').trim(), pw = g('#s-pw');
+    const name = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase(); // "jasper" → "Jasper"
+    if (!name) { err.textContent = 'Vul je voornaam in.'; return; }
+    if (!/^[\p{L}][\p{L}'’-]*$/u.test(name)) { err.textContent = 'Vul alleen je voornaam in, zonder achternaam of spaties.'; return; }
     if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'Vul een geldig e-mailadres in.'; return; }
     if (pw.length < 8) { err.textContent = 'Een wachtwoord heeft minstens 8 tekens.'; return; }
     if (pw !== g('#s-pw2')) { err.textContent = 'De wachtwoorden zijn niet gelijk.'; return; }

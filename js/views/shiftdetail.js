@@ -18,7 +18,7 @@ export function openShiftDetail(id) {
   const rows = [
     ['Datum', fmtLong(s.date)],
     ['Tijd', shiftTime(s)],
-    s.type === 'agenda' ? ['Omschrijving', esc(s.description)] : ['Medewerker', esc(store.userName(s.userId))],
+    s.type === 'agenda' ? ['Omschrijving', esc(s.description)] : ['Medewerker', `${esc(store.displayName(s))}${!s.userId ? ' <span class="muted">(nog geen account)</span>' : ''}`],
     work && !s.allDay && !s.untilClose ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
     s.note ? [s.derived ? 'Reden' : 'Notitie', esc(s.note)] : null,
     swap ? ['Ruil', `${SWAP_LABEL[swap.status]}${swap.toUser ? ` (${esc(store.userName(swap.toUser))})` : ' (open aanbod)'}`] : null,
