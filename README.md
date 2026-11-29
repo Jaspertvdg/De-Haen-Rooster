@@ -43,7 +43,7 @@ In demo-modus wordt voorbeelddata (ruim 3 weken rooster, aanvragen, ruilverzoeke
    npx supabase functions deploy send-push    --project-ref <project-ref>
    ```
    - `manage-users`: medewerkers aanmaken/wijzigen/verwijderen vanuit de app.
-   - `send-push`: verstuurt de pushmeldingen. Stel eerst drie **secrets** in (*Edge Functions → Secrets*): `VAPID_PUBLIC_KEY` (dezelfde waarde als `VAPID_PUBLIC_KEY` in `js/config.js`), `VAPID_PRIVATE_KEY` (de bijbehorende privésleutel, nergens anders bewaren) en `VAPID_SUBJECT` (bijv. `mailto:info@jouwdomein.nl`). Nieuwe sleutels maken: `npx web-push generate-vapid-keys`; zet de publieke in `js/config.js` en in de secret.
+   - `send-push`: verstuurt de pushmeldingen. Maak eerst een eigen sleutelpaar (`npx web-push generate-vapid-keys`), zet de publieke sleutel in `js/config.js` en stel dan drie **secrets** in (*Edge Functions → Secrets*): `VAPID_PUBLIC_KEY` (dezelfde waarde als `VAPID_PUBLIC_KEY` in `js/config.js`), `VAPID_PRIVATE_KEY` (de bijbehorende privésleutel, nergens anders bewaren) en `VAPID_SUBJECT` (bijv. `mailto:info@jouwdomein.nl`). Nieuwe sleutels maken: `npx web-push generate-vapid-keys`; zet de publieke in `js/config.js` en in de secret.
 6. **Koppelen:** `js/config.js` bevat de Project URL, de publieke (publishable/anon) key en de publieke VAPID-sleutel. Zet hier **nooit** de service_role/secret key of de VAPID-privésleutel neer.
 7. **Medewerkers:** laat ze zelf een account aanmaken (inlogscherm → "Account aanmaken") en keur ze goed onder Goedkeuringen → Aanmeldingen, of maak ze aan via menu → Medewerkers → "+", of alle 19 tegelijk met `supabase/import-users.mjs` (pas eerst `supabase/staff.json` aan). Iedereen kan het wachtwoord wijzigen via menu → Wachtwoord wijzigen.
 

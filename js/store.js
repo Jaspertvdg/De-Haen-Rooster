@@ -168,9 +168,10 @@ export function decideAccount(id, approve, { dept = null, role = 'medewerker', n
 }
 
 // ---------- Pushmeldingen (Supabase-modus) ----------
-/** 'unsupported' | 'needs-install' (iOS: eerst op beginscherm) | 'blocked' | 'on' | 'off' */
+/** 'unsupported' | 'not-configured' | 'needs-install' (iOS: eerst op beginscherm) | 'blocked' | 'on' | 'off' */
 export async function pushStatus() {
-  if (!REMOTE || !config.VAPID_PUBLIC_KEY) return 'unsupported';
+  if (!REMOTE) return 'unsupported';
+  if (!config.VAPID_PUBLIC_KEY) return 'not-configured'; // sleutel nog niet ingesteld: kaart verbergen
   return remote.pushStatus();
 }
 export async function enablePush() { await remote.enablePush(config.VAPID_PUBLIC_KEY); }

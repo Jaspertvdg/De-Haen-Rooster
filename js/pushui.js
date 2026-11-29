@@ -31,6 +31,8 @@ export function pushCardHtml({ full = false } = {}) {
       return full ? row('Meldingen zijn geblokkeerd', 'Sta ze toe in de instellingen van je browser of telefoon voor deze app.', '') : '';
     case 'needs-install':
       return full ? row('Eerst op je beginscherm zetten', 'Op een iPhone werken pushmeldingen alleen in de geïnstalleerde app.', '<button class="btn btn-primary btn-sm" data-action="install">Hoe?</button>') : '';
+    case 'not-configured':
+      return '';
     default:
       return full ? row('Pushmeldingen niet beschikbaar', 'Dit apparaat of deze browser ondersteunt geen pushmeldingen.', '') : '';
   }
