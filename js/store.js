@@ -1,48 +1,107 @@
 // Dataopslag + bedrijfslogica.
 //
-// DEMO-MODUS: alles staat in localStorage van deze browser. De tabellen en velden komen overeen met
-// supabase/schema.sql, zodat dezelfde functies later op Supabase kunnen draaien (dan worden de
-// schrijfacties asynchroon en vervangt Supabase Auth het inlogstuk onderaan "Sessie").
+// Twee modi, bepaald door js/config.js:
+//  - DEMO (geen Supabase ingevuld): alles staat in localStorage van deze browser, met voorbeelddata.
+//  - SUPABASE: de gegevens staan in Supabase (Auth + Postgres met Row Level Security). De app houdt een kopie
+//    in het geheugen; elke wijziging wordt via js/remote.js als verschil naar de database geschreven en
+//    elke 30 seconden (en bij terugkeren naar de app) wordt de nieuwste stand opgehaald.
 import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 import { seed, SEED_VERSION } from './seed.js';
+import * as config from './config.js';
 
 const KEY = 'dehaen.rooster.v1';
 const SKEY = 'dehaen.rooster.sessie';
-let db = null;
+const REMOTE = !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
+export const isRemote = () => REMOTE;
+const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
+let db = emptyDb();
+let remote = null, snap = null, flushing = false, dirty = false;
+let sessionId = null;
 const subs = new Set();
+const errorSubs = new Set();
+/** Meldt fouten bij het wegschrijven naar de server (de app toont ze als toast). */
+export const onError = (fn) => { errorSubs.add(fn); return () => errorSubs.delete(fn); };
+export const isSaving = () => flushing || dirty;
 
-function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Opslaan mislukt', e); } }
 function emit() { subs.forEach((f) => f()); }
 function commit() { persist(); emit(); }
+function persist() {
+  if (REMOTE) { dirty = true; if (!flushing) flush(); return; }
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { console.warn('Opslaan mislukt', e); }
+}
+async function flush() {
+  flushing = true;
+  try {
+    while (dirty) { dirty = false; await remote.sync(snap, db); }
+  } catch (e) {
+    dirty = false;
+    errorSubs.forEach((f) => f(remote.niceError(e)));
+    try { await reload(); emit(); } catch { /* offline: blijft de lokale stand */ }
+  } finally { flushing = false; }
+}
+async function reload() { db = await remote.loadAll(sessionId); snap = remote.snapshot(db); }
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const sig = (d) => JSON.stringify([d.users, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
+/** Haalt de nieuwste stand op en ververst het scherm als er iets is veranderd (Supabase-modus). */
+export async function refresh() {
+  if (!REMOTE || !sessionId || isSaving()) return;
+  try {
+    const next = await remote.loadAll(sessionId);
+    if (isSaving() || sig(next) === sig(db)) return;
+    db = next; snap = remote.snapshot(db); emit();
+  } catch { /* tijdelijk geen verbinding */ }
+}
+
 function load() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(KEY)); } catch { /* leeg */ }
   db = d && d.users && d.version === SEED_VERSION ? d : seed();
   if (db !== d) persist();
 }
-export function init() {
-  load();
-  window.addEventListener('storage', (e) => { if (e.key === KEY) { load(); emit(); } });
+export async function init() {
+  if (!REMOTE) {
+    load();
+    window.addEventListener('storage', (e) => { if (e.key === KEY) { load(); emit(); } });
+    return;
+  }
+  const { createRemote } = await import('./remote.js');
+  remote = await createRemote(config);
+  sessionId = await remote.restoreSession();
+  if (sessionId) await reload();
+  setInterval(refresh, 30000);
 }
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
-export function resetDemo() { db = seed(); commit(); }
+export function resetDemo() { if (!REMOTE) { db = seed(); commit(); } }
 
 // ---------- Sessie ----------
-export function login(email, password) {
+/** Geeft de gebruiker terug, of null als e-mail/wachtwoord niet klopt. */
+export async function login(email, password) {
+  if (REMOTE) {
+    const id = await remote.signIn(email, password);
+    if (!id) return null;
+    sessionId = id;
+    await reload();
+    if (!me()) { await remote.signOut(); sessionId = null; throw new Error('Dit account heeft nog geen profiel in de roosterapp. Vraag de bedrijfsmanager.'); }
+    return me();
+  }
   const u = db.users.find((x) => x.email.toLowerCase() === String(email).trim().toLowerCase() && x.password === password);
   if (!u) return null;
   try { localStorage.setItem(SKEY, u.id); } catch { /* privémodus */ }
   sessionId = u.id;
   return u;
 }
-let sessionId = null;
-export function logout() { sessionId = null; try { localStorage.removeItem(SKEY); } catch { /* */ } }
+export async function logout() {
+  sessionId = null;
+  if (REMOTE) { try { await remote.signOut(); } catch { /* */ } db = emptyDb(); snap = null; return; }
+  try { localStorage.removeItem(SKEY); } catch { /* */ }
+}
 export function me() {
-  if (!sessionId) { try { sessionId = localStorage.getItem(SKEY); } catch { /* */ } }
+  if (!REMOTE && !sessionId) { try { sessionId = localStorage.getItem(SKEY); } catch { /* */ } }
   return db.users.find((u) => u.id === sessionId) || null;
 }
 export const isManager = (u = me()) => !!u && u.role === 'manager';
+export async function changePassword(password) { if (REMOTE) await remote.updatePassword(password); }
 
 // ---------- Medewerkers ----------
 export const users = () => [...db.users].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
@@ -50,20 +109,31 @@ export const employees = () => users().filter((u) => u.role === 'medewerker');
 export const user = (id) => db.users.find((u) => u.id === id);
 export const userName = (id) => user(id)?.name ?? 'Onbekend';
 
-export function saveUser(data) {
+export async function saveUser(data) {
   const email = data.email.trim().toLowerCase();
   if (db.users.some((u) => u.email.toLowerCase() === email && u.id !== data.id)) return { ok: false, error: 'Dit e-mailadres is al in gebruik.' };
+  const dept = data.role === 'manager' ? null : data.dept;
+  if (REMOTE) {
+    try {
+      await remote.manageUsers(data.id ? 'update' : 'create', { id: data.id, name: data.name.trim(), email, role: data.role, dept, password: data.password || undefined });
+      await reload(); emit();
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
   if (data.id) {
     const u = user(data.id);
-    Object.assign(u, { name: data.name.trim(), email, role: data.role, dept: data.role === 'manager' ? null : data.dept });
+    Object.assign(u, { name: data.name.trim(), email, role: data.role, dept });
     if (data.password) u.password = data.password;
   } else {
-    db.users.push({ id: uid(), name: data.name.trim(), email, password: data.password, role: data.role, dept: data.role === 'manager' ? null : data.dept });
+    db.users.push({ id: uid(), name: data.name.trim(), email, password: data.password, role: data.role, dept });
   }
   commit();
   return { ok: true };
 }
-export function deleteUser(id) {
+export async function deleteUser(id) {
+  if (REMOTE) {
+    try { await remote.manageUsers('delete', { id }); await reload(); emit(); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+  }
   db.users = db.users.filter((u) => u.id !== id);
   db.shifts = db.shifts.filter((s) => s.userId !== id);
   db.unavailability = db.unavailability.filter((r) => r.userId !== id);
@@ -71,6 +141,7 @@ export function deleteUser(id) {
   db.entries = db.entries.filter((e) => e.userId !== id);
   db.notifications = db.notifications.filter((n) => n.userId !== id);
   commit();
+  return { ok: true };
 }
 
 // ---------- Meldingen ----------

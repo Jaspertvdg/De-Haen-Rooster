@@ -1,0 +1,21 @@
+[
+  { "name": "Michel",  "email": "michel@dehaen.nl",  "role": "manager",    "dept": null },
+  { "name": "Anita",   "email": "anita@dehaen.nl",   "role": "medewerker", "dept": "bediening" },
+  { "name": "Benine",  "email": "benine@dehaen.nl",  "role": "medewerker", "dept": "bediening" },
+  { "name": "Bjorn",   "email": "bjorn@dehaen.nl",   "role": "medewerker", "dept": "bediening" },
+  { "name": "Dana",    "email": "dana@dehaen.nl",    "role": "medewerker", "dept": "bediening" },
+  { "name": "Fay",     "email": "fay@dehaen.nl",     "role": "medewerker", "dept": "bediening" },
+  { "name": "Jasper",  "email": "jasper@dehaen.nl",  "role": "medewerker", "dept": "bediening" },
+  { "name": "Lucas",   "email": "lucas@dehaen.nl",   "role": "medewerker", "dept": "bediening" },
+  { "name": "Romy",    "email": "romy@dehaen.nl",    "role": "medewerker", "dept": "bediening" },
+  { "name": "Ivone",   "email": "ivone@dehaen.nl",   "role": "medewerker", "dept": "bediening" },
+  { "name": "Ole",     "email": "ole@dehaen.nl",     "role": "medewerker", "dept": "bediening" },
+  { "name": "Bram",    "email": "bram@dehaen.nl",    "role": "medewerker", "dept": "bediening" },
+  { "name": "Zoe",     "email": "zoe@dehaen.nl",     "role": "medewerker", "dept": "bediening" },
+  { "name": "Sharon",  "email": "sharon@dehaen.nl",  "role": "medewerker", "dept": "bediening" },
+  { "name": "Kate",    "email": "kate@dehaen.nl",    "role": "medewerker", "dept": "bediening" },
+  { "name": "Nils",    "email": "nils@dehaen.nl",    "role": "medewerker", "dept": "keuken" },
+  { "name": "Tom",     "email": "tom@dehaen.nl",     "role": "medewerker", "dept": "keuken" },
+  { "name": "Alec",    "email": "alec@dehaen.nl",    "role": "medewerker", "dept": "spoelkeuken" },
+  { "name": "Lize",    "email": "lize@dehaen.nl",    "role": "medewerker", "dept": "spoelkeuken" }
+]

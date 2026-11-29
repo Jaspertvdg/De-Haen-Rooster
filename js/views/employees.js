@@ -16,7 +16,7 @@ export default {
         <span class="emp-tags">${chip(u.dept ? DEPTS[u.dept] : 'Management', 'neutral')}${u.role === 'manager' ? chip('Manager', 'me') : ''}</span>
       </button>`).join('')}
       </div>
-      <p class="demo-reset"><button class="link-btn" data-action="demo-reset">Voorbeelddata opnieuw laden</button></p>`;
+      ${store.isRemote() ? '' : '<p class="demo-reset"><button class="link-btn" data-action="demo-reset">Voorbeelddata opnieuw laden</button></p>'}`;
   },
   handlers: {
     'emp-new': () => openForm(null),
@@ -52,17 +52,20 @@ function openForm(id) {
   $('#em-role').addEventListener('change', syncDept); syncDept();
   $('#em-delete')?.addEventListener('click', async () => {
     if (await confirmDialog({ title: `${u.name} verwijderen?`, message: 'Alle diensten, aanvragen en uren van deze medewerker worden ook verwijderd.', confirm: 'Verwijderen', danger: true })) {
-      store.deleteUser(u.id); toast('Medewerker verwijderd'); m.close(true);
+      const res = await store.deleteUser(u.id);
+      if (!res.ok) { $('#em-error').textContent = res.error; return; }
+      toast('Medewerker verwijderd'); m.close(true);
     }
   });
-  function save() {
+  async function save() {
     const err = (t) => { $('#em-error').textContent = t; };
     const name = $('#em-name').value.trim(), email = $('#em-email').value.trim(), pw = $('#em-pw').value;
     if (!name) return err('Vul een naam in.');
     if (!/^\S+@\S+\.\S+$/.test(email)) return err('Vul een geldig e-mailadres in.');
     if (!u && pw.length < 6) return err('Een wachtwoord heeft minstens 6 tekens.');
     if (u && pw && pw.length < 6) return err('Een wachtwoord heeft minstens 6 tekens.');
-    const res = store.saveUser({ id: u?.id, name, email, role: $('#em-role').value, dept: $('#em-dept').value, password: pw });
+    err('');
+    const res = await store.saveUser({ id: u?.id, name, email, role: $('#em-role').value, dept: $('#em-dept').value, password: pw });
     if (!res.ok) return err(res.error);
     toast(u ? 'Medewerker bijgewerkt' : 'Medewerker toegevoegd', 'ok');
     m.close(true);

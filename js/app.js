@@ -1,7 +1,7 @@
 // App-shell: inloggen, router, header, hamburgermenu, globale events
 import * as store from './store.js';
 import { esc } from './util.js';
-import { icon, toast, closeAllModals } from './ui.js';
+import { icon, toast, closeAllModals, openModal, field } from './ui.js';
 import { openShiftDetail } from './views/shiftdetail.js';
 import mine from './views/mine.js';
 import roster from './views/roster.js';
@@ -63,22 +63,26 @@ function renderLogin() {
       <div id="l-error" class="form-error" role="alert"></div>
       <button class="btn btn-primary btn-block" type="submit">Inloggen</button>
     </form>
-    <section class="demo-box" aria-label="Demo-accounts">
+    ${store.isRemote() ? '' : `<section class="demo-box" aria-label="Demo-accounts">
       <p><strong>Demo-accounts</strong> <span class="muted">(wachtwoord: dehaen)</span></p>
       <button type="button" class="link-btn" data-fill="lucas@dehaen.nl">Medewerker: lucas@dehaen.nl</button>
       <button type="button" class="link-btn" data-fill="michel@dehaen.nl">Bedrijfsmanager: michel@dehaen.nl</button>
-    </section>
+    </section>`}
   </main>`;
   const form = document.getElementById('login-form');
   document.querySelectorAll('[data-fill]').forEach((b) => b.addEventListener('click', () => {
     form.querySelector('#l-email').value = b.dataset.fill; form.querySelector('#l-pw').value = 'dehaen';
   }));
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = form.querySelector('#l-email').value, pw = form.querySelector('#l-pw').value;
     const err = document.getElementById('l-error');
+    const btn = form.querySelector('button[type=submit]');
     if (!email.trim() || !pw) { err.textContent = 'Vul je e-mailadres en wachtwoord in.'; return; }
-    const u = store.login(email, pw);
+    err.textContent = ''; btn.disabled = true; btn.textContent = 'Bezig met inloggen…';
+    let u = null;
+    try { u = await store.login(email, pw); } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.textContent = 'Inloggen'; return; }
+    btn.disabled = false; btn.textContent = 'Inloggen';
     if (!u) { err.textContent = 'E-mailadres of wachtwoord klopt niet.'; return; }
     location.hash = '#/diensten';
     route();
@@ -102,6 +106,7 @@ function drawShell(me) {
       <ul>${items.map((m) => `<li><a href="#/${m.id}" data-nav="${m.id}">${icon(m.icon, 22)}<span>${m.label}</span><span class="badge" data-badge="${m.id}" hidden></span></a></li>`).join('')}</ul>
       <div class="drawer-foot">
         <button class="drawer-link" data-action="install" hidden>${icon('plus', 22)}<span>App installeren</span></button>
+        ${store.isRemote() ? `<button class="drawer-link" data-action="password">${icon('ban', 22)}<span>Wachtwoord wijzigen</span></button>` : ''}
         <button class="drawer-link" data-action="logout">${icon('logout', 22)}<span>Uitloggen</span></button>
       </div>
     </nav>
@@ -158,7 +163,9 @@ function renderView(first = false) {
 const globalHandlers = {
   'nav-toggle': () => setNav(!$root.querySelector('.shell')?.classList.contains('nav-open')),
   'nav-close': () => setNav(false),
-  logout() { store.logout(); closeAllModals(); history.replaceState(null, '', location.pathname); route(); },
+  // Volledig opnieuw laden zodat er niets (tabs, formulieren) van de vorige gebruiker overblijft.
+  async logout() { await store.logout(); closeAllModals(); history.replaceState(null, '', location.pathname); location.reload(); },
+  password() { setNav(false); openPasswordForm(); },
   'open-shift': (el) => openShiftDetail(el.dataset.id),
   async install() { if (installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; document.querySelector('[data-action="install"]').hidden = true; } },
 };
@@ -183,13 +190,41 @@ document.addEventListener('change', async (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
 window.addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && store.me()) renderView(); });
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && store.me()) { await store.refresh(); renderView(); } });
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; const b = document.querySelector('[data-action="install"]'); if (b) b.hidden = false; });
 
-// ---------- Start ----------
-store.init();
-store.subscribe(() => renderView());
-route();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => { /* offline-modus niet beschikbaar */ });
+// ---------- Wachtwoord wijzigen (Supabase) ----------
+function openPasswordForm() {
+  const m = openModal({
+    title: 'Wachtwoord', confirm: { label: 'Bewaar', onClick: () => { save(); return false; } },
+    body: `<div class="sf">${field('Nieuw wachtwoord', '<input type="password" id="pw-1" autocomplete="new-password">', { id: 'pw-1' })}
+      ${field('Herhaal wachtwoord', '<input type="password" id="pw-2" autocomplete="new-password">', { id: 'pw-2' })}
+      <div id="pw-error" class="form-error" role="alert"></div></div>`,
+  });
+  async function save() {
+    const a = m.$('#pw-1').value, b = m.$('#pw-2').value, err = (t) => { m.$('#pw-error').textContent = t; };
+    if (a.length < 8) return err('Een wachtwoord heeft minstens 8 tekens.');
+    if (a !== b) return err('De wachtwoorden zijn niet gelijk.');
+    try { await store.changePassword(a); } catch (e) { return err(e.message); }
+    toast('Wachtwoord gewijzigd', 'ok'); m.close(true);
+  }
 }
+
+// ---------- Start ----------
+function renderFatal(e) {
+  document.title = 'Geen verbinding – Rooster De Haen';
+  $root.innerHTML = `<main class="login"><img class="login-logo" src="assets/logo.png" alt="De Haen" width="200" height="172">
+    <h1>Geen verbinding</h1><p class="muted" style="text-align:center;margin-bottom:18px">${esc(e?.message || 'De server is niet bereikbaar.')}</p>
+    <button class="btn btn-primary btn-block" id="retry">Opnieuw proberen</button></main>`;
+  document.getElementById('retry').addEventListener('click', () => location.reload());
+}
+
+(async function boot() {
+  try { await store.init(); } catch (e) { renderFatal(e); return; }
+  store.onError((msg) => toast(`Opslaan mislukt: ${msg}`, 'error'));
+  store.subscribe(() => renderView());
+  route();
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* offline-modus niet beschikbaar */ });
+  }
+})();

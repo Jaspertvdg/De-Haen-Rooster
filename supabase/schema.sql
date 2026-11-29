@@ -1,6 +1,6 @@
--- Rooster De Haen – databaseschema voor Supabase (Postgres + Auth + RLS)
--- LET OP: dit schema is een uitgewerkt ontwerp dat bij de datastructuur van js/store.js hoort,
--- maar is NIET uitgevoerd of getest tegen een echte Supabase-omgeving.
+-- Rooster De Haen – databaseschema voor Supabase (Postgres + Auth + Row Level Security)
+-- Plak dit hele bestand in Supabase → SQL Editor en klik op Run. Eenmalig uitvoeren op een lege database.
+-- LET OP: dit schema is niet door mij tegen een echt Supabase-project uitgevoerd; controleer de uitvoer op fouten.
 
 create type shift_type   as enum ('agenda','bediening','keuken','spoelkeuken','improductief','beschikbaar','onbeschikbaar');
 create type request_status as enum ('in_afwachting','goedgekeurd','afgewezen');
@@ -132,19 +132,22 @@ create policy "meldingen aanmaken"  on notifications for insert to authenticated
 create policy "instellingen lezen"  on settings for select to authenticated using (true);
 create policy "instellingen wijzigen" on settings for update to authenticated using (is_manager());
 
--- Pas na goedkeuring wordt het rooster aangepast: doe dit atomair in de database.
-create function approve_swap(p_id uuid, p_note text default '') returns void
-language plpgsql security definer as $$
-declare r swap_requests%rowtype;
+-- ---------- Profiel automatisch aanmaken bij een nieuwe inlog ----------
+-- De allereerste gebruiker wordt bedrijfsmanager. Daarna: rol en afdeling komen uit app_metadata
+-- (alleen instelbaar via de admin-API/Edge Function, niet door de gebruiker zelf).
+create function handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
+declare v_role text;
 begin
-  if not is_manager() then raise exception 'Alleen een bedrijfsmanager mag ruilverzoeken goedkeuren'; end if;
-  select * into r from swap_requests where id = p_id and status = 'geaccepteerd' for update;
-  if not found then raise exception 'Verzoek niet gevonden of al afgehandeld'; end if;
-  update shifts set user_id = r.to_user   where id = r.shift_id and user_id = r.from_user;
-  if not found then raise exception 'Het rooster is intussen gewijzigd'; end if;
-  if r.swap_shift_id is not null then
-    update shifts set user_id = r.from_user where id = r.swap_shift_id and user_id = r.to_user;
-    if not found then raise exception 'Het rooster is intussen gewijzigd'; end if;
+  if not exists (select 1 from profiles) then v_role := 'manager';
+  else v_role := case when new.raw_app_meta_data->>'role' = 'manager' then 'manager' else 'medewerker' end;
   end if;
-  update swap_requests set status = 'goedgekeurd', decided_at = now(), decided_by = auth.uid(), manager_note = p_note where id = p_id;
+  insert into profiles (id, email, name, role, dept)
+  values (
+    new.id, new.email,
+    coalesce(nullif(new.raw_user_meta_data->>'name', ''), initcap(split_part(new.email, '@', 1))),
+    v_role,
+    case when v_role = 'manager' then null else nullif(new.raw_app_meta_data->>'dept', '') end
+  ) on conflict (id) do nothing;
+  return new;
 end $$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
