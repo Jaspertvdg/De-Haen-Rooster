@@ -2,7 +2,7 @@
 import { uid, today, addDays, parse, toMin, fromMin, fmtLong, span } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 
-export const SEED_VERSION = 5;
+export const SEED_VERSION = 6;
 const PASSWORD = 'dehaen';
 const MIN = 60000;
 
@@ -14,7 +14,7 @@ const STAFF = [
   ['Alec', 'medewerker', 'spoelkeuken'], ['Lize', 'medewerker', 'spoelkeuken'],
 ];
 
-// weekdag (0 = zondag) → [type, naam, start, eind]; eind 'sluit' = tot sluit
+// weekdag (0 = zondag) → [type, naam, start, eind]; eind 'sluit' = tot sluit, '?' = nog geen eindtijd
 const ROTA = {
   1: [['improductief', 'Nils', '09:00', '13:00'], ['improductief', 'Anita', '10:00', '12:00']],
   2: [['bediening', 'Anita', '17:00', '22:00'], ['bediening', 'Benine', '17:00', '22:00'], ['bediening', 'Lucas', '17:00', '22:00'],
@@ -31,7 +31,7 @@ const ROTA = {
       ['keuken', 'Nils', '15:00', '23:00'], ['keuken', 'Tom', '16:00', '23:00'],
       ['spoelkeuken', 'Lize', '17:00', '23:00'], ['spoelkeuken', 'Alec', '18:00', '23:00']],
   6: [['bediening', 'Benine', '16:30', '23:30'], ['bediening', 'Bjorn', '16:30', '23:30'], ['bediening', 'Dana', '17:00', '23:00'],
-      ['bediening', 'Fay', '17:00', '22:00'], ['bediening', 'Lucas', '17:00', '22:00'], ['bediening', 'Romy', '17:00', '23:00'],
+      ['bediening', 'Fay', '17:00', '?'], ['bediening', 'Lucas', '17:00', '22:00'], ['bediening', 'Romy', '17:00', '23:00'],
       ['keuken', 'Nils', '15:00', '23:00'], ['keuken', 'Tom', '15:00', '23:00'],
       ['spoelkeuken', 'Alec', '17:00', 'sluit'], ['spoelkeuken', 'Lize', '18:00', '23:00']],
   0: [['bediening', 'Ivone', '11:30', '19:00'], ['bediening', 'Ole', '12:00', '19:00'], ['bediening', 'Bram', '12:00', '19:00'],
@@ -52,8 +52,8 @@ export function seed() {
     const date = at(off);
     const dow = parse(date).getDay();
     for (const [type, name, start, end] of ROTA[dow] || []) {
-      const open = end === 'sluit';
-      shifts.push({ id: uid(), date, type, userId: byName(name).id, start, end: open ? '' : end, untilClose: open, note: '', allDay: false, description: '' });
+      const open = end === 'sluit', unknown = end === '?'; // '?' = eindtijd nog niet ingevuld
+      shifts.push({ id: uid(), date, type, userId: byName(name).id, start, end: open || unknown ? '' : end, untilClose: open, note: '', allDay: false, description: '' });
     }
     if (AGENDA[off]) shifts.push({ id: uid(), date, type: 'agenda', userId: null, start: '', end: '', untilClose: false, note: '', allDay: true, description: AGENDA[off] });
   }
@@ -114,7 +114,7 @@ export function seed() {
     if (off >= 0 || off < -7 || !WORK_TYPES.includes(s.type)) continue;
     const k = s.userId + s.date;
     if (seen.has(k)) continue; seen.add(k);
-    const open = s.untilClose;
+    const open = s.untilClose || !s.end; // tot sluit of nog geen eindtijd: gewerkte eindtijd is bekend, goedgekeurd door de manager
     const end = open ? '23:30' : s.end;
     const brk = span(s.start, end) >= 360 ? 30 : 0; // onbetaalde pauze bij lange diensten
     const e = { id: uid(), userId: s.userId, date: s.date, start: s.start, end, brk, status: ST.OK, auto: !open, submittedAt: now - Math.abs(off) * 86400000, decidedAt: now - Math.abs(off) * 86400000, decidedBy: open ? manager : null, managerNote: '' };

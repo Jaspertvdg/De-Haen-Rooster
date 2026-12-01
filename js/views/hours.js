@@ -23,7 +23,7 @@ function dayRow(date, me) {
   const future = date > today();
   const d = parse(date);
   const sub = [];
-  if (sched) sub.push(`<span class="muted">Rooster ${sched.untilClose ? `${sched.start} - sluit` : fmtRange(sched.start, sched.end)}</span>`);
+  if (sched) sub.push(`<span class="muted">Rooster ${sched.untilClose ? `${sched.start} - ${sched.noEnd ? '?' : 'sluit'}` : fmtRange(sched.start, sched.end)}</span>`);
   let right = '';
   if (e) {
     sub.push(`<span>Gewerkt ${fmtRange(e.start, e.end)}${e.brk ? ` · pauze ${e.brk} min` : ''}</span>`);
@@ -91,7 +91,7 @@ export function openEntryForm(date) {
     confirm: { label: 'Bewaar', onClick: () => { save(); return false; } },
     body: `<div class="sf">
       <div class="date-static">${fmtLong(date)}</div>
-      ${sched ? (sched.untilClose ? `<p class="muted small">Rooster: ${sched.start} - sluit. Vul zelf je eindtijd in; de bedrijfsmanager keurt die goed.</p>` : `<p class="muted small">Rooster: ${fmtRange(sched.start, sched.end)}. De geroosterde tijden zijn alvast ingevuld.</p>`) : '<p class="muted small">Op deze dag sta je niet ingeroosterd.</p>'}
+      ${sched ? (sched.untilClose ? `<p class="muted small">Rooster: ${sched.start} - ${sched.noEnd ? '?' : 'sluit'}. Vul zelf je eindtijd in; de bedrijfsmanager keurt die goed.</p>` : `<p class="muted small">Rooster: ${fmtRange(sched.start, sched.end)}. De geroosterde tijden zijn alvast ingevuld.</p>`) : '<p class="muted small">Op deze dag sta je niet ingeroosterd.</p>'}
       ${existing?.status === ST.NEE ? alertBox(`Afgewezen${existing.managerNote ? `: ${esc(existing.managerNote)}` : ''}. Pas de uren aan en verstuur opnieuw.`, 'warn') : ''}
       <div class="row2">
         ${field('Begintijd', `<input type="time" id="he-start" step="300" value="${init.start}">`, { id: 'he-start' })}
@@ -113,7 +113,7 @@ export function openEntryForm(date) {
     const same = sched && sched.end !== null && sched.start === v.start && sched.end === v.end;
     $('#he-note').innerHTML = same && store.settings().autoApproveHours
       ? alertBox('Gelijk aan het rooster: wordt automatisch goedgekeurd.', 'ok')
-      : alertBox(same ? 'De bedrijfsmanager keurt alle uren handmatig goed.' : sched?.untilClose ? 'Dienst tot sluit: de bedrijfsmanager keurt je eindtijd goed.' : 'Wijkt af van het rooster: gaat ter goedkeuring naar de bedrijfsmanager.', 'info');
+      : alertBox(same ? 'De bedrijfsmanager keurt alle uren handmatig goed.' : sched?.untilClose ? (sched.noEnd ? 'Voor deze dienst staat nog geen eindtijd in het rooster: de bedrijfsmanager keurt je eindtijd goed.' : 'Dienst tot sluit: de bedrijfsmanager keurt je eindtijd goed.') : 'Wijkt af van het rooster: gaat ter goedkeuring naar de bedrijfsmanager.', 'info');
   }
   m.el.addEventListener('input', update);
   update();

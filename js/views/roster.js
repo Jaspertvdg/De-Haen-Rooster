@@ -1,8 +1,8 @@
 // Rooster: per dag, per week of per maand
 import * as store from '../store.js';
-import { today, addDays, weekStart, monthStart, monthEnd, isoWeek, fmtLong, fmtDM, relLabel, shiftTime, parse, iso, esc, MAANDEN } from '../util.js';
+import { today, addDays, weekStart, monthStart, monthEnd, isoWeek, fmtLong, fmtShort, fmtDM, relLabel, shiftTime, noEnd, parse, iso, esc, MAANDEN } from '../util.js';
 import { TYPES, TYPE_ORDER } from '../constants.js';
-import { shiftCard, icon } from '../ui.js';
+import { shiftCard, icon, openModal } from '../ui.js';
 import { openShiftForm } from './shiftform.js';
 
 const MODES = { dag: 'Dag', week: 'Week', maand: 'Maand' };
@@ -56,7 +56,8 @@ function dayView(me) {
 function miniRow(e, me) {
   const t = TYPES[e.type];
   const label = e.type === 'agenda' ? `${e.allDay ? 'Hele dag' : shiftTime(e)} – ${esc(e.description)}` : `${shiftTime(e)} ${esc(store.displayName(e))}`;
-  return `<button type="button" class="mini${e.userId === me.id ? ' mine' : ''}" style="--c:${t.color}" data-action="open-shift" data-id="${esc(e.id)}"><span class="mini-bar"></span><span class="mini-text">${label}</span></button>`;
+  const flag = !e.derived && noEnd(e) && store.isManager(me) ? '<span class="mini-flag">eindtijd invullen</span>' : '';
+  return `<button type="button" class="mini${e.userId === me.id ? ' mine' : ''}" style="--c:${t.color}" data-action="open-shift" data-id="${esc(e.id)}"><span class="mini-bar"></span><span class="mini-text">${label}</span>${flag}</button>`;
 }
 function weekView(me) {
   const from = weekStart(date), to = addDays(from, 6);
@@ -103,7 +104,11 @@ export default {
     ${store.isManager(me) ? `<button class="icon-btn" data-action="roster-new" aria-label="Nieuwe dienst" title="Nieuwe dienst">${icon('plus')}</button>` : ''}`,
   render(me) {
     const [prev, next] = navLabel[mode];
-    return `<div class="seg" role="tablist" aria-label="Weergave">${Object.entries(MODES).map(([k, v]) =>
+    const todo = store.isManager(me) ? store.missingEnd() : [];
+    const warn = todo.length ? `<section class="card banner warn" role="alert"><span class="banner-ico">${icon('alert', 22)}</span>
+        <span class="banner-text"><strong>${todo.length} ${todo.length === 1 ? 'dienst heeft' : 'diensten hebben'} nog geen eindtijd</strong><small>Vul de eindtijd in, of kies “Tot sluit”.</small></span>
+        <button class="btn btn-primary btn-sm" data-action="missing-open">Bekijken</button></section>` : '';
+    return `${warn}<div class="seg" role="tablist" aria-label="Weergave">${Object.entries(MODES).map(([k, v]) =>
         `<button type="button" role="tab" aria-selected="${mode === k}" class="${mode === k ? 'active' : ''}" data-action="roster-mode" data-mode="${k}">${v}</button>`).join('')}</div>
       <div class="roster-tools"><button type="button" class="chip-toggle" aria-pressed="${mine}" data-action="roster-mine">${mine ? '✓ Alleen mijn diensten' : 'Alleen mijn diensten'}</button></div>
       <div class="daynav">
@@ -121,6 +126,20 @@ export default {
     'roster-today': () => { date = today(); },
     'roster-goto': (el) => { date = el.dataset.date; mode = 'dag'; write(); window.scrollTo(0, 0); },
     'roster-new': () => openShiftForm({ date }),
+    'missing-open': () => openMissing(),
     'roster-pick': (el) => { if (el.value) date = el.value; },
   },
 };
+
+/** Lijst van diensten zonder eindtijd; tikken opent het formulier om de eindtijd in te vullen. */
+function openMissing() {
+  const list = store.missingEnd();
+  const m = openModal({
+    title: 'Eindtijd invullen', variant: 'sheet', cancel: 'Sluit',
+    body: list.length ? `<p class="muted small" style="margin-bottom:10px">Bij deze diensten staat alleen een begintijd. Tik op een dienst om de eindtijd in te vullen.</p><div class="pick-list">${list.map((s) => `<button class="pick-row" data-id="${esc(s.id)}" style="--c:${TYPES[s.type].color}"><span class="type-bar"></span><span><strong>${fmtShort(s.date)} · ${esc(store.displayName(s))}</strong><br><span class="muted">${shiftTime(s)} · ${TYPES[s.type].label}${s.recurringId ? ' · vaste dienst' : ''}</span></span></button>`).join('')}</div>` : '<div class="empty">Alle diensten hebben een eindtijd.</div>',
+  });
+  m.el.addEventListener('click', (e) => {
+    const b = e.target.closest('.pick-row');
+    if (b) { m.close(); setTimeout(() => openShiftForm({ shiftId: b.dataset.id }), 150); }
+  });
+}

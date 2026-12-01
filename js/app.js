@@ -220,7 +220,9 @@ function renderView(first = false) {
   $root.querySelectorAll('[data-nav]').forEach((a) => a.setAttribute('aria-current', a.dataset.nav === current.id ? 'page' : 'false'));
   // badges: openstaande verzoeken (manager) en ongelezen meldingen
   const pending = store.isManager(me) ? store.pendingCounts().total : 0;
-  setBadge(document.getElementById('menu-badge'), pending);
+  const missing = store.isManager(me) ? store.missingEnd().length : 0;
+  setBadge(document.getElementById('menu-badge'), pending + missing);
+  setBadge($root.querySelector('[data-badge="rooster"]'), missing);
   setBadge($root.querySelector('[data-badge="goedkeuringen"]'), pending);
   const unread = store.unreadCount(me.id);
   setBadge(document.getElementById('bell-badge'), unread);

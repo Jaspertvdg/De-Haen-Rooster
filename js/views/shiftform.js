@@ -8,7 +8,7 @@ export function openShiftForm({ date, shiftId = null }) {
   const editing = shiftId ? store.shift(shiftId) : null;
   const st = {
     date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '', personName: editing?.personName || '',
-    start: editing?.start || '17:00', end: editing?.end || '22:00',
+    start: editing?.start || '17:00', end: editing ? editing.end || '' : '22:00', // bij een bestaande dienst zonder eindtijd blijft het veld leeg
     note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false, recurring: !!editing?.recurringId,
   };
 

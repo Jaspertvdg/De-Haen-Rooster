@@ -1,5 +1,5 @@
 // Gedeelde UI-bouwstenen: iconen, modals, toasts, kaarten.
-import { esc, fmtLong, shiftTime } from './util.js';
+import { esc, fmtLong, shiftTime, noEnd } from './util.js';
 import { TYPES, ST_LABEL, SWAP_LABEL, SWAP } from './constants.js';
 import * as store from './store.js';
 
@@ -45,6 +45,7 @@ export function shiftCard(s, { showType = false, you = null } = {}) {
   const badges = [];
   if (you && s.userId === you) badges.push(chip('jij', 'me'));
   if (s.recurringId) badges.push(chip('vast', 'neutral'));
+  if (!s.derived && noEnd(s) && store.isManager()) badges.push(chip('eindtijd invullen', 'nee'));
   if (swap) badges.push(chip(swap.status === SWAP.OFFER ? 'ruil aangeboden' : 'ruil wacht op manager', 'wacht'));
   return `<button type="button" class="card shift" style="--c:${t.color}" data-action="open-shift" data-id="${esc(s.id)}">
     <span class="shift-main"><span class="shift-line">${titel}</span>${meta.length ? `<span class="shift-meta">${meta.join(' · ')}</span>` : ''}</span>

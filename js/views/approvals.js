@@ -47,7 +47,7 @@ function entryCard(e) {
   return `<article class="card req approval">
     <header class="req-head"><strong>${esc(store.userName(e.userId))}</strong><span class="muted">${fmtLong(e.date)}</span></header>
     <div class="req-line">Ingevoerd: <strong>${fmtRange(e.start, e.end)}</strong>${e.brk ? ` · pauze ${e.brk} min` : ''} = ${fmtHours(net)}</div>
-    <div class="req-line muted">${sched ? (sched.untilClose ? `Rooster: ${sched.start} - sluit (eindtijd nog onbekend)` : `Rooster: ${fmtRange(sched.start, sched.end)} = ${fmtHours(sched.net)}${diff ? ` (${diff > 0 ? '+' : ''}${fmtHours(diff)})` : ''}`) : 'Geen ingeroosterde dienst die dag'}</div>
+    <div class="req-line muted">${sched ? (sched.untilClose ? `Rooster: ${sched.start} - ${sched.noEnd ? '?' : 'sluit'} (eindtijd nog onbekend)` : `Rooster: ${fmtRange(sched.start, sched.end)} = ${fmtHours(sched.net)}${diff ? ` (${diff > 0 ? '+' : ''}${fmtHours(diff)})` : ''}`) : 'Geen ingeroosterde dienst die dag'}</div>
     <p class="req-sub">Ingediend ${fmtStamp(e.submittedAt)}</p>
     ${actionsHtml('entries', e.id)}
   </article>`;

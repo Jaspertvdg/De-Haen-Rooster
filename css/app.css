@@ -312,6 +312,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .install-help p { margin: 8px 0; }
 .switch-row small { font-weight: 400; }
 
+/* ---------- Eindtijd ontbreekt ---------- */
+.banner.warn { border-left-color: #E6A100; }
+.banner.warn .banner-ico { color: #B07A00; }
+.missing { color: var(--red-dark); font-weight: 600; }
+.mini-flag { align-self: center; margin-left: auto; font-size: 11px; font-weight: 700; color: var(--red-dark); background: #FBDFE1; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+
 /* ---------- Vaste diensten ---------- */
 .dlg-choices { display: flex; flex-direction: column; gap: 8px; }
 .vast-info { padding: 12px 14px; margin-bottom: 12px; font-size: 14px; color: var(--muted); }

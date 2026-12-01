@@ -1,6 +1,6 @@
 // Detailscherm van een dienst (bottom sheet) met acties
 import * as store from '../store.js';
-import { esc, fmtLong, today, fmtHours, netMinutes, shiftTime } from '../util.js';
+import { esc, fmtLong, today, fmtHours, netMinutes, shiftTime, noEnd } from '../util.js';
 import { TYPES, WORK_TYPES, SWAP_LABEL } from '../constants.js';
 import { openModal } from '../ui.js';
 import { openShiftForm } from './shiftform.js';
@@ -19,7 +19,8 @@ export function openShiftDetail(id) {
     ['Datum', fmtLong(s.date)],
     ['Tijd', shiftTime(s)],
     s.type === 'agenda' ? ['Omschrijving', esc(s.description)] : ['Medewerker', `${esc(store.displayName(s))}${!s.userId ? ' <span class="muted">(nog geen account)</span>' : ''}`],
-    work && !s.allDay && !s.untilClose ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
+    work && !s.allDay && !s.untilClose && s.end ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
+    work && noEnd(s) ? ['Eindtijd', `<span class="missing">Nog niet ingevuld</span>`] : null,
     s.note ? [s.derived ? 'Reden' : 'Notitie', esc(s.note)] : null,
     s.recurringId ? ['Herhaling', `Vaste dienst, ${store.recurringLabel(store.isoWeekday(s.date))}`] : null,
     swap ? ['Ruil', `${SWAP_LABEL[swap.status]}${swap.toUser ? ` (${esc(store.userName(swap.toUser))})` : ' (open aanbod)'}`] : null,
@@ -37,7 +38,7 @@ export function openShiftDetail(id) {
         <div class="detail-actions">
           ${canSwap ? `<button class="btn btn-primary btn-block" data-do="swap">Dienst ruilen</button>` : ''}
           ${canHours ? `<button class="btn btn-secondary btn-block" data-do="hours">Uren invoeren</button>` : ''}
-          ${manager ? `<button class="btn btn-secondary btn-block" data-do="edit">Wijzigen</button>` : ''}
+          ${manager ? `<button class="btn ${noEnd(s) ? 'btn-primary' : 'btn-secondary'} btn-block" data-do="edit">${noEnd(s) ? 'Eindtijd toevoegen' : 'Wijzigen'}</button>` : ''}
         </div>
       </div>`,
   });

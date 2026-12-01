@@ -33,7 +33,7 @@ In demo-modus wordt voorbeelddata (ruim 3 weken rooster, aanvragen, ruilverzoeke
 1. **Project maken** op <https://supabase.com> (kies een regio in de EU, bijv. Frankfurt).
 2. **Database inrichten** (Supabase → *SQL Editor*, plakken, *Run*):
    - Nieuw, leeg project: `supabase/schema.sql`.
-   - Heb je een oudere versie van het schema al uitgevoerd? Draai dan de migraties in `supabase/migrations/` die je nog niet hebt gedraaid, op volgorde (`002_accounts_push.sql`, `003_rooster_namen.sql`, `004_vaste_diensten.sql`). Bestaande accounts blijven werken.
+   - Heb je een oudere versie van het schema al uitgevoerd? Draai dan de migraties in `supabase/migrations/` die je nog niet hebt gedraaid, op volgorde (`002_accounts_push.sql`, `003_rooster_namen.sql`, `004_vaste_diensten.sql`, `005_eindtijd_ontbreekt.sql`). Bestaande accounts blijven werken.
 3. **Eerste manager:** *Authentication → Users → Add user* (e-mail + wachtwoord, "Auto Confirm User" aan). Maak dit account **voordat** je aanmelden aanzet: de allereerste gebruiker wordt automatisch bedrijfsmanager.
 4. **Aanmelden:** *Authentication → Sign In / Providers*: laat "Allow new users to sign up" **aan** en zet "Confirm email" **uit** (de ingebouwde mailservice van Supabase verstuurt maar een paar mails per uur). Nieuwe aanmeldingen zien niets totdat een manager ze goedkeurt.
 5. **Edge Functions plaatsen** (Supabase-website: *Edge Functions → Deploy a new function → Via Editor*, of met de CLI):
@@ -57,7 +57,7 @@ Zo is het Excel-bestand gelezen:
 - Twee cellen per dag: begintijd en eindtijd. `18.00` + `22.00` = dienst van 18:00 tot 22:00.
 - Eindtijd `sluit` = **tot sluit**.
 - Eindtijd `afwas` = dienst bij de **spoelkeuken**, tot sluit. Eindtijd `keuken` = dienst in de **keuken**, tot sluit.
-- Eindtijd als tekst bij een feest of locatie (`20.00 kelder`, `20.30 party`, `19.30 feest`) = tot sluit, met die tekst als notitie. Een begintijd zonder eindtijd = tot sluit.
+- Eindtijd als tekst bij een feest of locatie (`20.00 kelder`, `20.30 party`, `19.30 feest`) = tot sluit, met die tekst als notitie. Een begintijd zonder eindtijd = eindtijd nog niet ingevuld (geen "tot sluit"); de manager vult die in.
 - `x` = die dag niet beschikbaar: goedgekeurde onbeschikbaarheid (opeenvolgende dagen als één periode), zonder reden of bronvermelding.
 - De regel "Bijzonder" (Gesloten, Big band, repair club, kelder feest, ...) = agenda-items voor de hele dag.
 - Afdeling per persoon: Nils en Tom keuken, Alec, Lize en Milo spoelkeuken, de rest bediening.
@@ -109,6 +109,7 @@ assets/                     logo + app-iconen
 - **Uren**: voorgevuld met het rooster; medewerkers kunnen een onbetaalde **pauze** invullen (wordt van de werktijd afgetrokken). Begin- en eindtijd gelijk aan het rooster → automatisch goedgekeurd (instelling voor de manager: Goedkeuringen → Uren; de pauze telt niet mee voor die vergelijking); afwijking → ter goedkeuring.
 - **Rooster**: schakelaar **Dag | Week | Maand**. Week = alle 7 dagen onder elkaar met compacte regels; Maand = kalender met per dag het aantal diensten per afdeling (kleur). Tikken op een dag opent die dag. "Alleen mijn diensten" filtert alle drie de weergaven; weergave en filter worden per apparaat onthouden.
 - **Vaste diensten**: de manager zet bij een dienst "Vaste dienst" aan; die wordt dan elke week herhaald (op dezelfde weekdag). De diensten voor de komende 12 weken worden automatisch aangemaakt en zijn gewone diensten (ruilen, uren). Bij wijzigen of verwijderen kies je: alleen deze dienst, of deze en alle volgende weken. "Vaste dienst" uitzetten of stoppen via menu → Vaste diensten laat de reeks eindigen. Vereist migratie 004; zonder die migratie verbergt de app deze onderdelen.
+- **Eindtijd ontbreekt**: een dienst met alleen een begintijd (de eindtijd is nog niet bekend, en het is ook niet "tot sluit") toont "12:00 - ?". De bedrijfsmanager krijgt een gele melding bovenaan het rooster ("N diensten hebben nog geen eindtijd") met een lijst om ze in te vullen, een rode chip "eindtijd invullen" bij de dienst en een teller bij Rooster in het menu. Medewerkers zien alleen "12:00 - ?"; bij het invoeren van uren vullen ze hun eindtijd zelf in en de manager keurt die goed. Migratie 005 zet de vier diensten en twee vaste diensten uit het geïmporteerde rooster waar alleen een begintijd stond hiernaartoe terug.
 - **Tot sluit**: de manager kan bij een dienst "Tot sluit" kiezen in plaats van een eindtijd ("17:00 - sluit"). De medewerker vult daarna zelf de eindtijd in bij de uren; die gaat altijd ter goedkeuring naar de manager.
 - **Ruilen**: Aangeboden → Geaccepteerd door collega → Goedgekeurd/Afgewezen. Het rooster wordt pas bij goedkeuring door de manager aangepast.
 - **Waarschuwing**: een manager die iemand inroostert op een (goedgekeurde) onbeschikbare dag of tijd krijgt een waarschuwing en kan bewust doorgaan.

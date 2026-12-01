@@ -5,7 +5,7 @@
 //  - SUPABASE: de gegevens staan in Supabase (Auth + Postgres met Row Level Security). De app houdt een kopie
 //    in het geheugen; elke wijziging wordt via js/remote.js als verschil naar de database geschreven en
 //    elke 30 seconden (en bij terugkeren naar de app) wordt de nieuwste stand opgehaald.
-import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes, shiftTime, endOf, today, addDays, parse, DAGEN } from './util.js';
+import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes, shiftTime, endOf, noEnd, today, addDays, parse, DAGEN } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 import { seed, SEED_VERSION } from './seed.js';
 import * as config from './config.js';
@@ -263,6 +263,8 @@ export function dayEntries(date) {
   for (const r of db.unavailability) if (r.status === ST.OK && r.dates.includes(date)) list.push(derivedUnav(r, date));
   return list.sort(byStart);
 }
+/** Diensten met een begintijd maar zonder eindtijd: de manager moet die nog invullen (oudste eerst). */
+export const missingEnd = () => db.shifts.filter((s) => noEnd(s) && s.type !== 'beschikbaar' && s.type !== 'onbeschikbaar').sort((a, b) => a.date.localeCompare(b.date) || displayName(a).localeCompare(displayName(b), 'nl'));
 /** Alle regels van een periode (van t/m tot), per dag; voor de week- en maandweergave. */
 export function rangeEntries(from, to) {
   const map = new Map();
@@ -519,15 +521,16 @@ export const entryFor = (userId, date) => db.entries.find((e) => e.userId === us
 export const entriesBetween = (userId, from, to) => db.entries.filter((e) => e.userId === userId && e.date >= from && e.date <= to);
 /**
  * Geroosterde tijden van een dag (meerdere diensten → één blok van eerste begin tot laatste eind).
- * Bij een dienst "tot sluit" is de eindtijd niet bekend: end = null en net = 0.
+ * Bij een dienst "tot sluit" of zonder eindtijd is de eindtijd niet bekend: end = null en net = 0.
  */
 export function scheduleFor(userId, date) {
   const sh = db.shifts.filter((s) => s.userId === userId && s.date === date && WORK_TYPES.includes(s.type) && !s.allDay).sort(byStart);
   if (!sh.length) return null;
   const first = toMin(sh[0].start);
-  const open = sh.some((s) => s.untilClose);
+  const missing = sh.some(noEnd);
+  const open = missing || sh.some((s) => s.untilClose);
   const last = Math.max(...sh.map((s) => toMin(s.start) + span(s.start, endOf(s))));
-  return { start: sh[0].start, end: open ? null : fromMin(last), untilClose: open, net: open ? 0 : last - first, shifts: sh };
+  return { start: sh[0].start, end: open ? null : fromMin(last), untilClose: open, noEnd: missing, net: open ? 0 : last - first, shifts: sh };
 }
 /**
  * Uren invoeren. Gelijk aan het rooster (begin- en eindtijd) → automatisch goedgekeurd (als de manager dat toestaat);

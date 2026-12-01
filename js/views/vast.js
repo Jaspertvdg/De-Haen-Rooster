@@ -1,6 +1,6 @@
 // Vaste diensten (alleen bedrijfsmanager): overzicht van wekelijks herhaalde diensten, met stoppen
 import * as store from '../store.js';
-import { esc, DAGEN, fmtDM, shiftTime } from '../util.js';
+import { esc, DAGEN, fmtDM, shiftTime, noEnd } from '../util.js';
 import { TYPES } from '../constants.js';
 import { toast, empty, confirmDialog } from '../ui.js';
 
@@ -9,7 +9,7 @@ const ORDER = [1, 2, 3, 4, 5, 6, 7];
 function card(r) {
   const t = TYPES[r.type];
   const title = r.type === 'agenda' ? `${r.allDay ? 'Hele dag' : shiftTime(r)} – ${esc(r.description)}` : `${shiftTime(r)} ${esc(store.displayName(r))}`;
-  const sub = [t.label, `sinds ${fmtDM(r.startsOn)}`, r.note ? esc(r.note) : ''].filter(Boolean).join(' · ');
+  const sub = [t.label, `sinds ${fmtDM(r.startsOn)}`, r.note ? esc(r.note) : '', noEnd(r) ? '<span class="missing">eindtijd nog invullen</span>' : ''].filter(Boolean).join(' · ');
   return `<article class="card vast-card" style="--c:${t.color}">
     <span class="vast-main"><strong>${title}</strong><small>${sub}</small></span>
     <button class="btn btn-danger-outline btn-sm" data-action="vast-stop" data-id="${esc(r.id)}">Stoppen</button>

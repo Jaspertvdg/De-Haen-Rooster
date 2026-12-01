@@ -66,9 +66,11 @@ export const span = (start, end) => { let d = toMin(end) - toMin(start); if (d <
 /** Werkduur in minuten, min de pauze. */
 export const netMinutes = (start, end, brk = 0) => Math.max(0, span(start, end) - (Number(brk) || 0));
 /** Tijdsaanduiding van een dienst: "17:00 - 22:00", "17:00 - sluit" of "Hele dag". */
-export const shiftTime = (s) => (s.allDay ? 'Hele dag' : s.untilClose ? `${s.start} - sluit` : `${s.start} - ${s.end}`);
+export const shiftTime = (s) => (s.allDay ? 'Hele dag' : s.untilClose ? `${s.start} - sluit` : !s.end ? `${s.start} - ?` : `${s.start} - ${s.end}`);
+/** Dienst met een begintijd maar nog geen eindtijd (en niet "tot sluit"): de manager moet die nog invullen. */
+export const noEnd = (s) => s.type !== 'agenda' && !s.allDay && !s.untilClose && !s.end;
 /** Eindtijd voor berekeningen: een dienst tot sluit telt tot het einde van de dag. */
-export const endOf = (s) => (s.untilClose ? '00:00' : s.end);
+export const endOf = (s) => (s.untilClose || !s.end ? '00:00' : s.end);
 /** 450 → "7:30 u" */
 export const fmtHours = (min) => { const sign = min < 0 ? '-' : ''; min = Math.abs(Math.round(min)); return `${sign}${Math.floor(min / 60)}:${pad(min % 60)} u`; };
 export const fmtRange = (start, end) => `${start} - ${end}`;
