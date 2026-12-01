@@ -5,7 +5,7 @@
 //  - SUPABASE: de gegevens staan in Supabase (Auth + Postgres met Row Level Security). De app houdt een kopie
 //    in het geheugen; elke wijziging wordt via js/remote.js als verschil naar de database geschreven en
 //    elke 30 seconden (en bij terugkeren naar de app) wordt de nieuwste stand opgehaald.
-import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes, shiftTime, endOf } from './util.js';
+import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes, shiftTime, endOf, today, addDays, parse, DAGEN } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 import { seed, SEED_VERSION } from './seed.js';
 import * as config from './config.js';
@@ -14,9 +14,9 @@ const KEY = 'dehaen.rooster.v1';
 const SKEY = 'dehaen.rooster.sessie';
 const REMOTE = !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
 export const isRemote = () => REMOTE;
-const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
+const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], recurring: [], skips: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
 let db = emptyDb();
-let remote = null, snap = null, flushing = false, dirty = false, reloadAfterFlush = false;
+let remote = null, snap = null, flushing = false, dirty = false, reloadAfterFlush = false, materializeAfterFlush = false;
 let sessionId = null;
 const subs = new Set();
 const errorSubs = new Set();
@@ -34,7 +34,8 @@ async function flush() {
   flushing = true;
   try {
     while (dirty) { dirty = false; const newNotes = await remote.sync(snap, db); if (newNotes) remote.sendPush().catch(() => {}); }
-    if (reloadAfterFlush) { reloadAfterFlush = false; await reload(); emit(); } // de database heeft intussen diensten gekoppeld
+    if (materializeAfterFlush) { materializeAfterFlush = false; reloadAfterFlush = true; await remote.materialize().catch(() => {}); } // vaste diensten: de database maakt de komende weken aan
+    if (reloadAfterFlush) { reloadAfterFlush = false; await reload(); emit(); } // de database heeft intussen diensten gekoppeld/aangemaakt
   } catch (e) {
     dirty = false;
     errorSubs.forEach((f) => f(remote.niceError(e)));
@@ -43,7 +44,7 @@ async function flush() {
 }
 async function reload() { db = await remote.loadAll(sessionId); snap = remote.snapshot(db); }
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const sig = (d) => JSON.stringify([d.users, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
+const sig = (d) => JSON.stringify([d.users, d.recurring, d.skips, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
 /** Haalt de nieuwste stand op en ververst het scherm als er iets is veranderd (Supabase-modus). */
 export async function refresh() {
   if (!REMOTE || !sessionId || isSaving()) return;
@@ -58,7 +59,8 @@ function load() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(KEY)); } catch { /* leeg */ }
   db = d && d.users && d.version === SEED_VERSION ? d : seed();
-  if (db !== d) persist();
+  db.recurring ||= []; db.skips ||= [];
+  if (materializeRecurring() || db !== d) persist(); // vaste diensten: de komende 12 weken aanmaken
 }
 export async function init() {
   if (!REMOTE) {
@@ -69,7 +71,7 @@ export async function init() {
   const { createRemote } = await import('./remote.js');
   remote = await createRemote(config);
   sessionId = await remote.restoreSession();
-  if (sessionId) { await reload(); remote.syncPush(config.VAPID_PUBLIC_KEY).catch(() => {}); }
+  if (sessionId) { await reload(); remote.syncPush(config.VAPID_PUBLIC_KEY).catch(() => {}); syncRecurring(); }
   setInterval(refresh, 30000);
 }
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
@@ -85,6 +87,7 @@ export async function login(email, password) {
     await reload();
     if (!me()) { await remote.signOut(); sessionId = null; throw new Error('Dit account heeft nog geen profiel in de roosterapp. Vraag de bedrijfsmanager.'); }
     remote.syncPush(config.VAPID_PUBLIC_KEY).catch(() => {});
+    syncRecurring();
     return me();
   }
   const u = db.users.find((x) => x.email.toLowerCase() === String(email).trim().toLowerCase() && x.password === password);
@@ -149,7 +152,7 @@ function linkRosterNames() {
     const g = !s.userId && s.personName ? groups[firstName(s.personName)] : null;
     if (g && g.length === 1) { s.userId = g[0].id; s.personName = null; n++; }
   }
-  for (const r of db.unavailability) {
+  for (const r of [...db.unavailability, ...db.recurring]) {
     const g = !r.userId && r.personName ? groups[firstName(r.personName)] : null;
     if (g && g.length === 1) { r.userId = g[0].id; r.personName = null; }
   }
@@ -184,6 +187,7 @@ export async function deleteUser(id) {
   }
   db.users = db.users.filter((u) => u.id !== id);
   db.shifts = db.shifts.filter((s) => s.userId !== id);
+  db.recurring = db.recurring.filter((r) => r.userId !== id);
   db.unavailability = db.unavailability.filter((r) => r.userId !== id);
   db.swaps = db.swaps.filter((r) => r.fromUser !== id && r.toUser !== id && db.shifts.some((s) => s.id === r.shiftId));
   db.entries = db.entries.filter((e) => e.userId !== id);
@@ -292,6 +296,11 @@ export function overlappingShift(userId, date, start, end, ignoreIds = []) {
   return db.shifts.find((s) => s.userId === userId && s.date === date && WORK_TYPES.includes(s.type) && !ignoreIds.includes(s.id) && overlaps(start, end, s.start, endOf(s)));
 }
 
+/**
+ * Dienst opslaan. Vaste dienst: data.recurring = true maakt (of behoudt) een wekelijkse reeks vanaf deze dag.
+ * Bij een dienst die al in een reeks zit: data.scope 'one' wijzigt alleen deze dienst, 'following' ook alle volgende
+ * weken. Zet je "vast" uit bij een dienst uit een reeks, dan stopt de reeks vanaf deze dag (deze dienst blijft staan).
+ */
 export function saveShift(data) {
   const isNew = !data.id;
   const s = isNew ? { id: uid() } : shift(data.id);
@@ -303,23 +312,124 @@ export function saveShift(data) {
     allDay: !!data.allDay, note: (data.note || '').trim(), description: (data.description || '').trim(),
   });
   if (isNew) db.shifts.push(s);
+
+  let vast = '';
+  if (data.recurring && recurringSupported()) {
+    if (!s.recurringId) { // nieuwe reeks vanaf deze dag
+      const r = { id: uid(), weekday: isoWeekday(s.date), ...pick(s), startsOn: s.date, endsOn: null, active: true };
+      db.recurring.push(r);
+      s.recurringId = r.id;
+      vast = ` (vaste dienst, ${recurringLabel(r.weekday)})`;
+      afterRecurringChange();
+    } else if (data.scope === 'following' && before.date === s.date) { // sjabloon en alle volgende weken bijwerken
+      const r = recurringOf(s.recurringId);
+      if (r) {
+        Object.assign(r, pick(s));
+        for (const x of db.shifts) if (x.recurringId === r.id && x.date > s.date) Object.assign(x, pick(s));
+        vast = ` (vaste dienst, ${recurringLabel(r.weekday)})`;
+        afterRecurringChange();
+      }
+    }
+  } else if (!data.recurring && s.recurringId) { // niet meer vast: reeks stopt vanaf deze dag, deze dienst blijft staan
+    const r = recurringOf(s.recurringId);
+    if (r) { endSeries(r, s.date); removeShifts((x) => x.recurringId === r.id && x.date > s.date); }
+    s.recurringId = null;
+  }
+
   if (s.userId) {
     const tijd = s.allDay ? 'hele dag' : shiftTime(s);
-    if (isNew) notify(s.userId, `Nieuwe dienst op ${fmtLong(s.date)}: ${tijd}`, '#/diensten');
+    if (isNew) notify(s.userId, `Nieuwe dienst op ${fmtLong(s.date)}: ${tijd}${vast}`, '#/diensten');
     else {
       if (before.userId && before.userId !== s.userId) notify(before.userId, `Je dienst op ${fmtLong(before.date)} is vervallen.`, '#/diensten');
-      notify(s.userId, `Dienst gewijzigd: ${fmtLong(s.date)}, ${tijd}`, '#/diensten');
+      notify(s.userId, `Dienst gewijzigd: ${fmtLong(s.date)}, ${tijd}${vast}`, '#/diensten');
     }
   }
   commit();
   return s;
 }
-export function deleteShift(id) {
+/** Na een nieuwe/gewijzigde reeks: de komende weken laten aanmaken. */
+function afterRecurringChange() {
+  if (REMOTE) materializeAfterFlush = true; else materializeRecurring();
+}
+/**
+ * Dienst verwijderen. Bij een vaste dienst: scope 'one' = alleen deze dag (de reeks blijft bestaan, deze dag wordt
+ * overgeslagen), 'following' = deze en alle volgende weken (de reeks stopt).
+ */
+export function deleteShift(id, scope = 'one') {
   const s = shift(id);
   if (!s) return;
-  if (s.userId) notify(s.userId, `Je dienst op ${fmtLong(s.date)} (${shiftTime(s)}) is verwijderd.`, '#/diensten');
-  db.shifts = db.shifts.filter((x) => x.id !== id);
-  db.swaps = db.swaps.filter((r) => r.shiftId !== id && r.swapShiftId !== id);
+  const r = s.recurringId ? recurringOf(s.recurringId) : null;
+  if (s.userId) {
+    notify(s.userId, r && scope === 'following'
+      ? `Je vaste dienst (${recurringLabel(r.weekday)}, ${shiftTime(s)}) is gestopt vanaf ${fmtLong(s.date)}.`
+      : `Je dienst op ${fmtLong(s.date)} (${shiftTime(s)}) is verwijderd.`, '#/diensten');
+  }
+  if (r && scope === 'following') {
+    endSeries(r, s.date);
+    removeShifts((x) => x.recurringId === r.id && x.date >= s.date);
+  } else {
+    if (r) db.skips.push({ id: uid(), recurringId: r.id, date: s.date });
+    removeShifts((x) => x.id === id);
+  }
+  commit();
+}
+
+// ---------- Vaste diensten (elke week herhaald) ----------
+// Een vaste dienst is een sjabloon (db.recurring). De echte diensten worden voor de komende 12 weken aangemaakt
+// (demo: hier; Supabase: door materialize_recurring() in de database) en verwijzen via recurringId naar het sjabloon,
+// zodat ze gewoon geruild, aangepast en voor uren gebruikt kunnen worden.
+const HORIZON_WEEKS = 12;
+/** Maandag = 1 ... zondag = 7 */
+export const isoWeekday = (date) => ((parse(date).getDay() + 6) % 7) + 1;
+export const recurringSupported = () => !REMOTE || !!remote?.supportsRecurring();
+export const recurringOf = (id) => db.recurring.find((r) => r.id === id);
+/** "elke woensdag" */
+export const recurringLabel = (weekday) => `elke ${DAGEN[weekday % 7].toLowerCase()}`;
+export const recurringList = () => db.recurring.filter((r) => r.active && (!r.endsOn || r.endsOn >= today()))
+  .sort((a, b) => a.weekday - b.weekday || (a.start || '').localeCompare(b.start || '') || displayName(a).localeCompare(displayName(b), 'nl'));
+/** Haalt na het inloggen de vaste diensten van de komende weken op (Supabase) en ververst als er iets bij is gekomen. */
+function syncRecurring() {
+  if (!REMOTE) return;
+  remote.materialize().then((n) => { if (n) refresh(); }).catch(() => {});
+}
+const FIELDS = ['type', 'userId', 'personName', 'start', 'end', 'untilClose', 'allDay', 'description', 'note'];
+const pick = (o) => Object.fromEntries(FIELDS.map((k) => [k, o[k]]));
+/** Maakt de diensten van alle actieve vaste diensten aan voor vandaag t/m 12 weken vooruit (alleen demo-modus). */
+export function materializeRecurring(weeks = HORIZON_WEEKS) {
+  if (REMOTE) return 0;
+  const end = addDays(today(), weeks * 7);
+  let n = 0;
+  for (const r of db.recurring) {
+    if (!r.active) continue;
+    for (let d = r.startsOn > today() ? r.startsOn : today(); d <= end; d = addDays(d, 1)) {
+      if (isoWeekday(d) !== r.weekday) continue;
+      if (r.endsOn && d > r.endsOn) break;
+      if (db.skips.some((k) => k.recurringId === r.id && k.date === d) || db.shifts.some((s) => s.recurringId === r.id && s.date === d)) continue;
+      db.shifts.push({ id: uid(), date: d, ...pick(r), recurringId: r.id });
+      n++;
+    }
+  }
+  return n;
+}
+function removeShifts(pred) {
+  const gone = new Set(db.shifts.filter(pred).map((s) => s.id));
+  db.shifts = db.shifts.filter((s) => !gone.has(s.id));
+  db.swaps = db.swaps.filter((r) => !gone.has(r.shiftId) && !gone.has(r.swapShiftId));
+}
+/** Laat een reeks eindigen vóór `date` en verwijdert de diensten uit die reeks vanaf `date` (of na `date` als keepFrom). */
+function endSeries(r, date) {
+  r.endsOn = addDays(date, -1);
+  if (r.endsOn < r.startsOn) r.active = false;
+}
+/** Stopt een vaste dienst: de diensten van vandaag en later verdwijnen, het verleden blijft staan. */
+export function stopRecurring(id) {
+  const r = recurringOf(id);
+  if (!r) return;
+  endSeries(r, today());
+  r.active = false;
+  removeShifts((s) => s.recurringId === id && s.date >= today());
+  const who = r.userId;
+  if (who) notify(who, `Je vaste dienst (${recurringLabel(r.weekday)}, ${shiftTime(r)}) is gestopt.`, '#/diensten');
   commit();
 }
 

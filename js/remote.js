@@ -11,7 +11,9 @@ const HISTORY_DAYS = 120;
 const P = (c) => [c, 'plain'], TM = (c) => [c, 'time'], TS = (c) => [c, 'ts'];
 // Volgorde = volgorde van schrijven (ouders eerst); verwijderen gaat in omgekeerde volgorde.
 export const TABLES = [
-  { key: 'shifts', table: 'shifts', since: 'date', cols: { id: P('id'), date: P('date'), type: P('type'), userId: P('user_id'), personName: P('person_name'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note') } },
+  { key: 'recurring', table: 'recurring_shifts', feature: 'recurring', cols: { id: P('id'), weekday: P('weekday'), type: P('type'), userId: P('user_id'), personName: P('person_name'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note'), startsOn: P('starts_on'), endsOn: P('ends_on'), active: P('active') } },
+  { key: 'shifts', table: 'shifts', since: 'date', cols: { id: P('id'), date: P('date'), type: P('type'), userId: P('user_id'), personName: P('person_name'), recurringId: P('recurring_id'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note') } },
+  { key: 'skips', table: 'recurring_skips', feature: 'recurring', cols: { id: P('id'), recurringId: P('recurring_id'), date: P('date') } },
   { key: 'unavailability', table: 'unavailability', cols: { id: P('id'), userId: P('user_id'), personName: P('person_name'), dates: P('dates'), allDay: P('all_day'), start: TM('start_time'), end: TM('end_time'), reason: P('reason'), status: P('status'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'swaps', table: 'swap_requests', cols: { id: P('id'), shiftId: P('shift_id'), fromUser: P('from_user'), toUser: P('to_user'), swapShiftId: P('swap_shift_id'), note: P('note'), status: P('status'), createdAt: TS('created_at'), acceptedAt: TS('accepted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'entries', table: 'time_entries', since: 'date', cols: { id: P('id'), userId: P('user_id'), date: P('date'), start: TM('start_time'), end: TM('end_time'), brk: P('break_min'), status: P('status'), auto: P('auto_approved'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
@@ -35,6 +37,10 @@ export function fromRow(cols, row) {
   for (const [k, [col, kind]] of Object.entries(cols)) obj[k] = conv[kind].in(row[col]);
   return obj;
 }
+
+/** Kolommen die per database-migratie erbij zijn gekomen: ontbreekt de migratie, dan laten we ze weg i.p.v. te falen. */
+const FEATURE_COLUMNS = { names: ['person_name'], recurring: ['recurring_id'] };
+const MISSING = /does not exist|could not find|schema cache/i;
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -82,6 +88,23 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
     must(await client.rpc('save_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
   }
 
+  // Welke onderdelen kent de database al? (draait pas na het inloggen, want zonder sessie geeft elke tabel "geen toegang")
+  let caps = null;
+  async function ensureCaps() {
+    if (caps) return caps;
+    const miss = (r) => !!r.error && MISSING.test(r.error.message || '');
+    const [rec, nm] = await Promise.all([client.from('recurring_shifts').select('id').limit(1), client.from('shifts').select('person_name').limit(1)]);
+    caps = { recurring: !miss(rec), names: !miss(nm) };
+    return caps;
+  }
+  const activeTables = () => TABLES.filter((t) => !t.feature || caps[t.feature]);
+  /** Databaserij van een app-object, zonder kolommen die de database nog niet heeft. */
+  function rowOf(t, o) {
+    const row = toRow(t.cols, o);
+    for (const [feat, cols] of Object.entries(FEATURE_COLUMNS)) if (!caps[feat]) cols.forEach((c) => { delete row[c]; });
+    return row;
+  }
+
   const api = {
     client,
     niceError,
@@ -95,20 +118,23 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       if (error) { if (/invalid login credentials/i.test(error.message)) return null; throw new Error(niceError(error)); }
       return data.user.id;
     },
-    async signOut() { await client.auth.signOut(); },
+    async signOut() { caps = null; await client.auth.signOut(); },
     async updatePassword(password) { must(await client.auth.updateUser({ password })); },
 
     /** Haalt alle tabellen op (met RLS ziet iedereen alleen wat mag) en geeft een db-object zoals store.js het gebruikt. */
     async loadAll(userId) {
+      await ensureCaps();
       const since = addDays(today(), -HISTORY_DAYS);
       const profiles = await fetchAll('profiles', (q) => q.order('id'));
       const out = { settings: { autoApproveHours: true }, users: profiles.map((r) => fromRow(PROFILE_COLS, r)) };
-      const results = await Promise.all(TABLES.map((t) => fetchAll(t.table, (q) => {
+      const tables = activeTables();
+      const results = await Promise.all(tables.map((t) => fetchAll(t.table, (q) => {
         if (t.since) q = q.gte(t.since, since);
         if (t.key === 'notifications') q = q.eq('user_id', userId);
         return q.order('id');
       })));
-      TABLES.forEach((t, i) => { out[t.key] = results[i].map((r) => fromRow(t.cols, r)); });
+      for (const t of TABLES) out[t.key] = [];
+      tables.forEach((t, i) => { out[t.key] = results[i].map((r) => fromRow(t.cols, r)); });
       // meldingen: alleen de nieuwste 200
       out.notifications.sort((a, b) => b.createdAt - a.createdAt);
       out.notifications = out.notifications.slice(0, 200).sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -120,7 +146,7 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
     /** Momentopname per tabel: id → JSON van de databaserij. */
     snapshot(db) {
       const snap = {};
-      for (const t of TABLES) snap[t.key] = new Map(db[t.key].map((o) => [o.id, JSON.stringify(toRow(t.cols, o))]));
+      for (const t of activeTables()) snap[t.key] = new Map(db[t.key].map((o) => [o.id, JSON.stringify(rowOf(t, o))]));
       snap.autoApprove = db.settings.autoApproveHours;
       snap.profiles = new Map(db.users.map((o) => [o.id, JSON.stringify(toRow(PROFILE_COLS, o))]));
       return snap;
@@ -134,8 +160,8 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
      */
     async sync(snap, db) {
       const del = [], ins = [], upd = [];
-      for (const t of TABLES) {
-        const now = new Map(db[t.key].map((o) => [o.id, toRow(t.cols, o)]));
+      for (const t of activeTables()) {
+        const now = new Map(db[t.key].map((o) => [o.id, rowOf(t, o)]));
         const gone = [...snap[t.key].keys()].filter((id) => !now.has(id));
         if (gone.length) del.push([t, gone]);
         const fresh = [], changed = [];
@@ -229,6 +255,16 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       const reg = await navigator.serviceWorker.getRegistration();
       const sub = reg ? await reg.pushManager.getSubscription() : null;
       if (sub) await client.rpc('delete_push_subscription', { p_endpoint: sub.endpoint });
+    },
+    /** Ondersteunt de database al vaste diensten (migratie 004)? */
+    supportsRecurring() { return !!caps?.recurring; },
+    /** Laat de database de diensten van de vaste diensten aanmaken (komende 12 weken). Geeft het aantal nieuwe diensten. */
+    async materialize() {
+      await ensureCaps();
+      if (!caps.recurring) return 0;
+      const { data, error } = await client.rpc('materialize_recurring', { p_weeks: 12 });
+      if (error) throw new Error(niceError(error));
+      return Number(data) || 0;
     },
     /** Laat de Edge Function "send-push" de nieuwe meldingen als pushbericht versturen. */
     async sendPush() { await client.functions.invoke('send-push', { body: {} }); },

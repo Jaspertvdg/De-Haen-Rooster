@@ -13,18 +13,20 @@ import hours from './views/hours.js';
 import approvals from './views/approvals.js';
 import employees from './views/employees.js';
 import notifications from './views/notifications.js';
+import vast from './views/vast.js';
 
-const VIEWS = Object.fromEntries([mine, roster, availability, swaps, hours, approvals, employees, notifications].map((v) => [v.id, v]));
+const VIEWS = Object.fromEntries([mine, roster, availability, swaps, hours, approvals, employees, notifications, vast].map((v) => [v.id, v]));
 const MENU = [
   { id: 'diensten', label: 'Mijn diensten', icon: 'list' },
   { id: 'rooster', label: 'Rooster', icon: 'calendar' },
   { id: 'beschikbaarheid', label: 'Beschikbaarheid', icon: 'ban' },
   { id: 'ruilen', label: 'Ruilen', icon: 'swap' },
   { id: 'uren', label: 'Mijn uren', icon: 'clock' },
+  { id: 'vast', label: 'Vaste diensten', icon: 'repeat', manager: true, needs: 'recurring' },
   { id: 'goedkeuringen', label: 'Goedkeuringen', icon: 'inbox', manager: true },
   { id: 'medewerkers', label: 'Medewerkers', icon: 'users', manager: true },
 ];
-const MANAGER_ONLY = new Set(['goedkeuringen', 'medewerkers']);
+const MANAGER_ONLY = new Set(['goedkeuringen', 'medewerkers', 'vast']);
 const $root = document.getElementById('root');
 let current = null;     // { id, params }
 let shellFor = null;    // user-id van de getekende shell
@@ -165,7 +167,7 @@ function renderPending(me) {
 function drawShell(me) {
   shellFor = me.id;
   lastUnread = store.unreadCount(me.id);
-  const items = MENU.filter((m) => !m.manager || store.isManager(me));
+  const items = MENU.filter((m) => (!m.manager || store.isManager(me)) && (m.needs !== 'recurring' || store.recurringSupported()));
   $root.innerHTML = `<div class="shell">
     <div class="scrim" data-action="nav-close"></div>
     <nav class="drawer" id="drawer" aria-label="Hoofdmenu">

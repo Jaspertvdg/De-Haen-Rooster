@@ -21,6 +21,7 @@ const P = {
   ban: '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>',
   inbox: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  repeat: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
   alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
 };
 export const icon = (name, size = 24) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>`;
@@ -43,6 +44,7 @@ export function shiftCard(s, { showType = false, you = null } = {}) {
   const swap = s.derived ? null : store.swapFor(s.id);
   const badges = [];
   if (you && s.userId === you) badges.push(chip('jij', 'me'));
+  if (s.recurringId) badges.push(chip('vast', 'neutral'));
   if (swap) badges.push(chip(swap.status === SWAP.OFFER ? 'ruil aangeboden' : 'ruil wacht op manager', 'wacht'));
   return `<button type="button" class="card shift" style="--c:${t.color}" data-action="open-shift" data-id="${esc(s.id)}">
     <span class="shift-main"><span class="shift-line">${titel}</span>${meta.length ? `<span class="shift-meta">${meta.join(' · ')}</span>` : ''}</span>
@@ -125,6 +127,24 @@ export function confirmDialog({ title, message, confirm = 'Bevestigen', cancel =
       confirm: { label: confirm, onClick: () => { resolve(true); } },
     });
     m.onClose = (r) => { if (r !== true) resolve(false); };
+  });
+}
+
+/** Keuzescherm met meerdere knoppen. Geeft de gekozen waarde terug, of null bij Annuleer. */
+export function choiceDialog({ title, message, options, cancel = 'Annuleer' }) {
+  return new Promise((resolve) => {
+    const m = openModal({
+      title, variant: 'dialog',
+      body: `<h2 class="dlg-title">${esc(title)}</h2><p class="dlg-text">${esc(message)}</p>
+        <div class="dlg-choices">${options.map((o, i) => `<button type="button" class="btn ${o.danger ? 'btn-danger' : 'btn-secondary'} btn-block" data-choice="${i}">${esc(o.label)}</button>`).join('')}
+        <button type="button" class="btn btn-ghost btn-block" data-m="cancel">${esc(cancel)}</button></div>`,
+    });
+    let chosen = null;
+    m.el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-choice]');
+      if (b) { chosen = options[Number(b.dataset.choice)].value; m.close(true); }
+    });
+    m.onClose = () => resolve(chosen);
   });
 }
 

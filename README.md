@@ -33,7 +33,7 @@ In demo-modus wordt voorbeelddata (ruim 3 weken rooster, aanvragen, ruilverzoeke
 1. **Project maken** op <https://supabase.com> (kies een regio in de EU, bijv. Frankfurt).
 2. **Database inrichten** (Supabase → *SQL Editor*, plakken, *Run*):
    - Nieuw, leeg project: `supabase/schema.sql`.
-   - Heb je een oudere versie van het schema al uitgevoerd? Draai dan de migraties in `supabase/migrations/` die je nog niet hebt gedraaid, op volgorde (`002_accounts_push.sql`, daarna `003_rooster_namen.sql`). Bestaande accounts blijven werken.
+   - Heb je een oudere versie van het schema al uitgevoerd? Draai dan de migraties in `supabase/migrations/` die je nog niet hebt gedraaid, op volgorde (`002_accounts_push.sql`, `003_rooster_namen.sql`, `004_vaste_diensten.sql`). Bestaande accounts blijven werken.
 3. **Eerste manager:** *Authentication → Users → Add user* (e-mail + wachtwoord, "Auto Confirm User" aan). Maak dit account **voordat** je aanmelden aanzet: de allereerste gebruiker wordt automatisch bedrijfsmanager.
 4. **Aanmelden:** *Authentication → Sign In / Providers*: laat "Allow new users to sign up" **aan** en zet "Confirm email" **uit** (de ingebouwde mailservice van Supabase verstuurt maar een paar mails per uur). Nieuwe aanmeldingen zien niets totdat een manager ze goedkeurt.
 5. **Edge Functions plaatsen** (Supabase-website: *Edge Functions → Deploy a new function → Via Editor*, of met de CLI):
@@ -49,7 +49,7 @@ In demo-modus wordt voorbeelddata (ruim 3 weken rooster, aanvragen, ruilverzoeke
 
 Zo werkt het intern: `js/store.js` houdt de gegevens in het geheugen, `js/remote.js` vertaalt naar de tabellen en schrijft alleen gewijzigde rijen weg (nieuw = `insert`, gewijzigd = `update`, weg = `delete`). Mislukt een schrijfactie, dan toont de app een melding en wordt de stand van de server opnieuw geladen. Elke 30 seconden en bij terugkeren naar de app wordt de nieuwste stand opgehaald. De Supabase-bibliotheek staat in `vendor/` (v2.119.0).
 
-### Rooster uit Excel importeren
+### Rooster importeren
 
 `supabase/import-rooster.sql` bevat het rooster uit `Rooster de Haen.xlsx`: week 22 t/m 51 van 2026 (1 juni t/m 20 december), omgezet naar diensten. Uitvoeren (na migratie 003): Supabase → SQL Editor → plakken → Run. Het script stopt zonder iets toe te voegen als je het een tweede keer draait of er al diensten in die periode staan.
 
@@ -58,10 +58,12 @@ Zo is het Excel-bestand gelezen:
 - Eindtijd `sluit` = **tot sluit**.
 - Eindtijd `afwas` = dienst bij de **spoelkeuken**, tot sluit. Eindtijd `keuken` = dienst in de **keuken**, tot sluit.
 - Eindtijd als tekst bij een feest of locatie (`20.00 kelder`, `20.30 party`, `19.30 feest`) = tot sluit, met die tekst als notitie. Een begintijd zonder eindtijd = tot sluit.
-- `x` = die dag niet beschikbaar: goedgekeurde onbeschikbaarheid (opeenvolgende dagen als één periode).
+- `x` = die dag niet beschikbaar: goedgekeurde onbeschikbaarheid (opeenvolgende dagen als één periode), zonder reden of bronvermelding.
 - De regel "Bijzonder" (Gesloten, Big band, repair club, kelder feest, ...) = agenda-items voor de hele dag.
 - Afdeling per persoon: Nils en Tom keuken, Alec, Lize en Milo spoelkeuken, de rest bediening.
 - Niet overgenomen (onduidelijk): Nils op 29 oktober (`Werken` zonder tijd) en Jasper op 20 november (alleen `sluit`, geen begintijd).
+
+**Vaste diensten importeren.** `supabase/import-vaste-diensten.sql` zet het vaste weekpatroon uit de laatste tab (zonder weeknummer) als vaste diensten: 27 diensten en 4 agenda-items (Gesloten maandag en zondag, Big band woensdag, Repair club zaterdag), geldig vanaf maandag 21 december 2026. Uitvoeren na migratie 004. De diensten zelf worden automatisch voor de komende 12 weken aangemaakt.
 
 **Koppelen op voornaam.** De diensten staan eerst onder alleen de voornaam. Wie een account aanmaakt vult alleen zijn voornaam in; zodra de manager dat account goedkeurt, worden alle diensten en onbeschikbare dagen met die voornaam (hoofdletters maken niet uit) aan het account gekoppeld. Bestaat er al een goedgekeurd account met die voornaam, dan gebeurt het koppelen meteen aan het eind van het importscript. Hoort een voornaam bij twee accounts, dan wordt er niets gekoppeld en waarschuwt de goedkeuringskaart de manager. Onder Medewerkers staat een lijst met namen in het rooster die nog geen account hebben.
 
@@ -96,7 +98,7 @@ js/install.js, js/pushui.js app installeren, pushmeldingen (knoppen/kaarten)
 js/seed.js                  voorbeelddata
 js/util.js                  datum-/tijdhulpjes (NL)
 js/ui.js, js/constants.js   iconen, modals, kaarten; afdelingskleuren
-js/views/                   schermen (mine, roster, shiftform, availability, swaps, hours, approvals, employees, notifications)
+js/views/                   schermen (mine, roster, shiftform, availability, swaps, hours, approvals, employees, notifications, vast)
 supabase/                   schema.sql, migrations/, functions/ (manage-users, send-push), import-rooster.sql, import-users.mjs, staff.json
 vendor/                     supabase-js (UMD)
 assets/                     logo + app-iconen
@@ -106,6 +108,7 @@ assets/                     logo + app-iconen
 
 - **Uren**: voorgevuld met het rooster; medewerkers kunnen een onbetaalde **pauze** invullen (wordt van de werktijd afgetrokken). Begin- en eindtijd gelijk aan het rooster → automatisch goedgekeurd (instelling voor de manager: Goedkeuringen → Uren; de pauze telt niet mee voor die vergelijking); afwijking → ter goedkeuring.
 - **Rooster**: schakelaar **Dag | Week | Maand**. Week = alle 7 dagen onder elkaar met compacte regels; Maand = kalender met per dag het aantal diensten per afdeling (kleur). Tikken op een dag opent die dag. "Alleen mijn diensten" filtert alle drie de weergaven; weergave en filter worden per apparaat onthouden.
+- **Vaste diensten**: de manager zet bij een dienst "Vaste dienst" aan; die wordt dan elke week herhaald (op dezelfde weekdag). De diensten voor de komende 12 weken worden automatisch aangemaakt en zijn gewone diensten (ruilen, uren). Bij wijzigen of verwijderen kies je: alleen deze dienst, of deze en alle volgende weken. "Vaste dienst" uitzetten of stoppen via menu → Vaste diensten laat de reeks eindigen. Vereist migratie 004; zonder die migratie verbergt de app deze onderdelen.
 - **Tot sluit**: de manager kan bij een dienst "Tot sluit" kiezen in plaats van een eindtijd ("17:00 - sluit"). De medewerker vult daarna zelf de eindtijd in bij de uren; die gaat altijd ter goedkeuring naar de manager.
 - **Ruilen**: Aangeboden → Geaccepteerd door collega → Goedgekeurd/Afgewezen. Het rooster wordt pas bij goedkeuring door de manager aangepast.
 - **Waarschuwing**: een manager die iemand inroostert op een (goedgekeurde) onbeschikbare dag of tijd krijgt een waarschuwing en kan bewust doorgaan.

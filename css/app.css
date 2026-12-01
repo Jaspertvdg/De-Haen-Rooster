@@ -312,6 +312,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .install-help p { margin: 8px 0; }
 .switch-row small { font-weight: 400; }
 
+/* ---------- Vaste diensten ---------- */
+.dlg-choices { display: flex; flex-direction: column; gap: 8px; }
+.vast-info { padding: 12px 14px; margin-bottom: 12px; font-size: 14px; color: var(--muted); }
+.vast-day h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 8px; }
+.vast-card { display: flex; align-items: center; gap: 10px; border-left: 6px solid var(--c); padding: 10px 12px; margin-bottom: 8px; }
+.vast-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vast-main small { color: var(--muted); font-size: 13px; }
+
 /* ---------- Koppelen op voornaam ---------- */
 .link-info { margin: 8px 0; font-size: 14px; color: #17622D; background: #DDF3E3; border-radius: 8px; padding: 8px 10px; }
 .unlinked { padding: 14px; margin-top: 16px; }

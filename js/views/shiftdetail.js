@@ -21,6 +21,7 @@ export function openShiftDetail(id) {
     s.type === 'agenda' ? ['Omschrijving', esc(s.description)] : ['Medewerker', `${esc(store.displayName(s))}${!s.userId ? ' <span class="muted">(nog geen account)</span>' : ''}`],
     work && !s.allDay && !s.untilClose ? ['Werktijd', fmtHours(netMinutes(s.start, s.end))] : null,
     s.note ? [s.derived ? 'Reden' : 'Notitie', esc(s.note)] : null,
+    s.recurringId ? ['Herhaling', `Vaste dienst, ${store.recurringLabel(store.isoWeekday(s.date))}`] : null,
     swap ? ['Ruil', `${SWAP_LABEL[swap.status]}${swap.toUser ? ` (${esc(store.userName(swap.toUser))})` : ' (open aanbod)'}`] : null,
   ].filter(Boolean);
 

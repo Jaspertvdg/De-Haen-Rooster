@@ -2,14 +2,14 @@
 import * as store from '../store.js';
 import { esc, fmtLong, fmtDM, shiftTime } from '../util.js';
 import { TYPES, TYPE_ORDER, WORK_TYPES, HINT_TEXT, DEPTS } from '../constants.js';
-import { openModal, confirmDialog, toast, field, alertBox, icon } from '../ui.js';
+import { openModal, confirmDialog, choiceDialog, toast, field, alertBox, icon } from '../ui.js';
 
 export function openShiftForm({ date, shiftId = null }) {
   const editing = shiftId ? store.shift(shiftId) : null;
   const st = {
     date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '', personName: editing?.personName || '',
     start: editing?.start || '17:00', end: editing?.end || '22:00',
-    note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false,
+    note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false, recurring: !!editing?.recurringId,
   };
 
   const typeRow = (k, selected) => `<button type="button" class="type-row${selected ? ' sel' : ''}" style="--c:${TYPES[k].color}" data-type="${k}" aria-pressed="${selected}">
@@ -56,6 +56,7 @@ export function openShiftForm({ date, shiftId = null }) {
         <div id="sf-endwrap"${st.untilClose ? ' hidden' : ''}>${field('Eindtijd', `<input type="time" id="sf-end" step="300" value="${st.end}">`, { id: 'sf-end' })}</div>
       </div>
       <label class="switch-row"><span>Tot sluit <small class="muted">(eindtijd nog niet bekend)</small></span><input type="checkbox" id="sf-close" class="switch" ${st.untilClose ? 'checked' : ''}></label>`;
+    const vast = store.recurringSupported() ? `<label class="switch-row"><span>Vaste dienst <small class="muted" id="sf-rec-label">(${store.recurringLabel(store.isoWeekday(st.date))} herhalen)</small></span><input type="checkbox" id="sf-recurring" class="switch" ${st.recurring ? 'checked' : ''}></label>` : '';
     const allDay = `<label class="switch-row"><span>Hele dag</span><input type="checkbox" id="sf-allday" class="switch" ${st.allDay ? 'checked' : ''}></label>`;
     box.innerHTML = `
       ${agenda ? '' : field('Medewerker', `<select id="sf-user">${employeeOptions()}</select>`, { id: 'sf-user' })}
@@ -63,6 +64,7 @@ export function openShiftForm({ date, shiftId = null }) {
       ${agenda ? field('Omschrijving', `<input type="text" id="sf-desc" maxlength="120" placeholder="Bijv. Bedrijfsdiner Van Dijk" value="${esc(st.description)}">`, { id: 'sf-desc' }) : ''}
       <div id="sf-times"${st.allDay && (agenda || st.type === 'beschikbaar' || st.type === 'onbeschikbaar') ? ' hidden' : ''}>${times}</div>
       ${field('Notitie (optioneel)', `<textarea id="sf-note" rows="2" maxlength="300" placeholder="Bijv. sleutel ophalen bij Michel">${esc(st.note)}</textarea>`, { id: 'sf-note' })}
+      ${vast}
       <div id="sf-warn" aria-live="polite"></div>
       <div id="sf-error" class="form-error" role="alert"></div>
       ${editing ? `<button type="button" class="btn btn-danger-outline btn-block" id="sf-delete">Dienst verwijderen</button>` : ''}`;
@@ -79,6 +81,7 @@ export function openShiftForm({ date, shiftId = null }) {
     if (g('#sf-start')) st.start = g('#sf-start').value;
     if (g('#sf-end')) st.end = g('#sf-end').value;
     if (g('#sf-close')) st.untilClose = g('#sf-close').checked;
+    if (g('#sf-recurring')) st.recurring = g('#sf-recurring').checked;
     if (g('#sf-note')) st.note = g('#sf-note').value;
     if (g('#sf-desc')) st.description = g('#sf-desc').value;
     if (g('#sf-allday')) st.allDay = g('#sf-allday').checked;
@@ -119,7 +122,10 @@ export function openShiftForm({ date, shiftId = null }) {
   m.el.addEventListener('input', (e) => { if (e.target.id === 'sf-date-input') return; read(); updateWarn(); });
   m.el.addEventListener('change', (e) => {
     if (e.target.id === 'sf-date-input') {
-      if (e.target.value) { st.date = e.target.value; $('#sf-date').textContent = fmtLong(st.date); updateWarn(); }
+      if (e.target.value) {
+        st.date = e.target.value; $('#sf-date').textContent = fmtLong(st.date); updateWarn();
+        const lab = $('#sf-rec-label'); if (lab) lab.textContent = `(${store.recurringLabel(store.isoWeekday(st.date))} herhalen)`;
+      }
     } else if (e.target.id === 'sf-allday') {
       read(); $('#sf-times').hidden = st.allDay; updateWarn();
     } else if (e.target.id === 'sf-close') {
@@ -145,7 +151,17 @@ export function openShiftForm({ date, shiftId = null }) {
       const ok = await confirmDialog({ title: 'Let op', message: `${w.join(' ')} Toch opslaan?`, confirm: 'Toch opslaan' });
       if (!ok) return;
     }
-    store.saveShift({ id: editing?.id, date: st.date, type: st.type, userId: st.userId, personName: st.personName, start: st.start, end: st.end, untilClose: st.untilClose, note: st.note, allDay: st.allDay, description: st.description });
+    let scope = 'one';
+    if (editing?.recurringId && st.recurring) {
+      scope = await choiceDialog({ title: 'Vaste dienst wijzigen', message: `Dit is een vaste dienst (${store.recurringLabel(store.isoWeekday(editing.date))}). Wat wil je wijzigen?`,
+        options: [{ label: 'Alleen deze dienst', value: 'one' }, { label: 'Deze en alle volgende weken', value: 'following' }] });
+      if (!scope) return;
+      if (scope === 'following' && st.date !== editing.date) return showError('Een vaste dienst naar een andere dag verplaatsen kan alleen voor deze ene dienst.');
+    } else if (editing?.recurringId && !st.recurring) {
+      const ok = await confirmDialog({ title: 'Niet meer vast?', message: 'Deze dienst blijft staan, maar de vaste dienst stopt: de volgende weken worden verwijderd.', confirm: 'Stoppen met herhalen' });
+      if (!ok) return;
+    }
+    store.saveShift({ scope, recurring: st.recurring, id: editing?.id, date: st.date, type: st.type, userId: st.userId, personName: st.personName, start: st.start, end: st.end, untilClose: st.untilClose, note: st.note, allDay: st.allDay, description: st.description });
     toast(editing ? 'Dienst gewijzigd' : `Dienst toegevoegd op ${fmtDM(st.date)}`, 'ok');
     m.close(true);
   }
@@ -154,10 +170,17 @@ export function openShiftForm({ date, shiftId = null }) {
   renderFields();
 
   async function remove() {
-    const ok = await confirmDialog({ title: 'Dienst verwijderen?', message: `Deze dienst op ${fmtLong(editing.date)} wordt verwijderd${editing.userId ? ` en ${store.userName(editing.userId)} krijgt een melding` : ''}.`, confirm: 'Verwijderen', danger: true });
-    if (!ok) return;
-    store.deleteShift(editing.id);
-    toast('Dienst verwijderd', 'ok');
+    let scope = 'one';
+    if (editing.recurringId) {
+      scope = await choiceDialog({ title: 'Vaste dienst verwijderen', message: `Dit is een vaste dienst (${store.recurringLabel(store.isoWeekday(editing.date))}). Wat wil je verwijderen?`,
+        options: [{ label: 'Alleen deze dienst', value: 'one' }, { label: 'Deze en alle volgende weken', value: 'following', danger: true }] });
+      if (!scope) return;
+    } else {
+      const ok = await confirmDialog({ title: 'Dienst verwijderen?', message: `Deze dienst op ${fmtLong(editing.date)} wordt verwijderd${editing.userId ? ` en ${store.userName(editing.userId)} krijgt een melding` : ''}.`, confirm: 'Verwijderen', danger: true });
+      if (!ok) return;
+    }
+    store.deleteShift(editing.id, scope);
+    toast(scope === 'following' ? 'Vaste dienst gestopt' : 'Dienst verwijderd', 'ok');
     m.close(true);
   }
   return m;
