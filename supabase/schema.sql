@@ -1,6 +1,6 @@
 -- Rooster De Haen – databaseschema voor Supabase (Postgres + Auth + Row Level Security)
 -- Voor een NIEUW, leeg project: plak dit hele bestand in Supabase → SQL Editor en klik op Run.
--- Heb je eerder een oudere versie van dit schema uitgevoerd? Gebruik dan de migraties in supabase/migrations/ (002 t/m 006).
+-- Heb je eerder een oudere versie van dit schema uitgevoerd? Gebruik dan de migraties in supabase/migrations/ (002 t/m 007).
 -- LET OP: niet door mij tegen een echt Supabase-project uitgevoerd; controleer de uitvoer op fouten.
 
 create type shift_type     as enum ('agenda','bediening','keuken','spoelkeuken','improductief','beschikbaar','onbeschikbaar');
@@ -401,6 +401,30 @@ revoke execute on function my_request_ranks() from public, anon;
 revoke execute on function unavailability_day_counts(date[]) from public, anon;
 grant execute on function my_request_ranks() to authenticated;
 grant execute on function unavailability_day_counts(date[]) to authenticated;
+
+-- ---------- Wie vroeg die dag vrij (zelfde als migrations/007_wie_vrij.sql) ----------
+-- day_requests(dagen): per dag alle verzoeken om vrij die niet zijn afgewezen, in volgorde van indienen, met voornaam en
+-- status ("in afwachting" of "goedgekeurd"). De reden en andere gegevens blijven privé. Zo kan een medewerker bij zijn eigen
+-- verzoek zien wie er die dag nog meer vrij vroeg, terwijl hij de verzoeken zelf niet kan lezen. Alleen voor goedgekeurde
+-- accounts. Opmerking: door deze functie zien alle medewerkers de namen; wil je dat niet, verwijder de functie dan weer
+-- (drop function day_requests(date[])) en de app toont alleen nog het volgnummer.
+create or replace function day_requests(p_dates date[])
+returns table (date date, request_id uuid, rank int, name text, status request_status, is_me boolean)
+language sql stable security definer set search_path = public as $$
+  with live as (
+    select u.id, u.user_id, u.person_name, u.status, u.submitted_at, d::date as dt
+    from unavailability u cross join lateral unnest(u.dates) d
+    where u.status <> 'afgewezen' and d = any(p_dates)
+  ), ranked as (
+    select l.*, row_number() over (partition by l.dt order by l.submitted_at, l.id) as rk from live l
+  )
+  select r.dt, r.id, r.rk::int, coalesce(p.name, r.person_name, 'Onbekend'), r.status, r.user_id is not distinct from auth.uid()
+  from ranked r left join profiles p on p.id = r.user_id
+  where is_approved()
+  order by r.dt, r.rk
+$$;
+revoke execute on function day_requests(date[]) from public, anon;
+grant execute on function day_requests(date[]) to authenticated;
 
 -- ---------- Toegang via de Data API ----------
 -- Alleen ingelogde gebruikers (rol "authenticated"); wat ze mogen zien/doen bepalen de RLS-regels hierboven.

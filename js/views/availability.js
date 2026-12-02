@@ -2,7 +2,7 @@
 import * as store from '../store.js';
 import { esc, today, addDays, fmtDateRanges, fmtShort, datesBetween, fmtStamp } from '../util.js';
 import { ST } from '../constants.js';
-import { openModal, toast, field, alertBox, statusChip, empty, confirmDialog, icon, rankChips } from '../ui.js';
+import { openModal, toast, field, alertBox, statusChip, empty, confirmDialog, icon, rankChips, whoHtml } from '../ui.js';
 
 function card(r) {
   const tijd = r.allDay ? 'Hele dag' : `${r.start} - ${r.end}`;
@@ -10,6 +10,7 @@ function card(r) {
     <header class="req-head"><strong>${fmtDateRanges(r.dates)}</strong>${statusChip(r.status)}</header>
     <div class="req-line">${tijd}${r.reason ? ` · ${esc(r.reason)}` : ''}</div>
     ${rankChips(store.requestRanks(r), 'Jij bent nummer')}
+    ${whoHtml(store.requestWho(r), { currentId: r.id })}
     ${r.managerNote ? `<p class="req-note">Opmerking manager: ${esc(r.managerNote)}</p>` : ''}
     ${r.decidedAt ? `<p class="req-sub">${r.status === ST.OK ? 'Goedgekeurd' : 'Afgewezen'} door ${esc(store.userName(r.decidedBy))} · ${fmtStamp(r.decidedAt)}</p>` : `<p class="req-sub">Aangevraagd op ${fmtStamp(r.submittedAt)}</p>`}
     ${r.status === ST.WACHT ? `<div class="req-actions"><button class="btn btn-ghost" data-action="unav-withdraw" data-id="${r.id}">Intrekken</button></div>` : ''}
@@ -88,11 +89,12 @@ export function openUnavForm(startDate = today()) {
     const ds = chosenDates().filter((d) => d >= today()).slice(0, 14);
     const mine = ++rankReq;
     if (!ds.length) { $('#ua-rank').innerHTML = ''; return; }
-    const counts = await store.dayCounts(ds);
+    const who = await store.dayRequestsFor(ds);
     if (mine !== rankReq || !$('#ua-rank')) return;
-    const ranks = ds.map((d) => ({ date: d, rank: (counts[d] || 0) + 1, total: (counts[d] || 0) + 1 }));
+    const ranks = ds.map((d) => ({ date: d, rank: (who[d]?.length || 0) + 1, total: (who[d]?.length || 0) + 1 }));
     const some = ranks.some((x) => x.rank > 1);
-    $('#ua-rank').innerHTML = `<div class="rank-box">${rankChips(ranks, 'Als je dit nu aanvraagt, ben je nummer')}<p class="muted small">${some ? 'Een hoger nummer betekent dat er al collega’s vrij hebben gevraagd op die dag.' : 'Nog niemand heeft op deze dag vrij gevraagd.'}</p></div>`;
+    const names = ds.filter((d) => who[d]?.length).map((d) => `<div class="who-day"><span class="who-date">${esc(fmtShort(d))}</span><span class="who-list">${who[d].map((x) => `<span class="who"><b class="rank">${x.rank}</b>${esc(x.name)}<small${x.status === 'goedgekeurd' ? ' class="ok"' : ''}>${x.status === 'goedgekeurd' ? 'goedgekeurd' : 'in afwachting'}</small></span>`).join('')}</span></div>`).join('');
+    $('#ua-rank').innerHTML = `<div class="rank-box">${rankChips(ranks, 'Als je dit nu aanvraagt, ben je nummer')}${names ? `<div class="who-box"><p class="muted small">Al vrij gevraagd:</p>${names}</div>` : ''}<p class="muted small">${some ? 'Een hoger nummer betekent dat er al collega’s vrij hebben gevraagd op die dag.' : 'Nog niemand heeft op deze dag vrij gevraagd.'}</p></div>`;
   };
   const refreshHints = () => { warn(); rankPreview(); };
   renderChips();

@@ -14,7 +14,7 @@ const KEY = 'dehaen.rooster.v1';
 const SKEY = 'dehaen.rooster.sessie';
 const REMOTE = !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
 export const isRemote = () => REMOTE;
-const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], recurring: [], skips: [], ranks: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
+const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], recurring: [], skips: [], ranks: [], dayRequests: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
 let db = emptyDb();
 let remote = null, snap = null, flushing = false, dirty = false, reloadAfterFlush = false, materializeAfterFlush = false;
 let sessionId = null;
@@ -44,7 +44,7 @@ async function flush() {
 }
 async function reload() { db = await remote.loadAll(sessionId); snap = remote.snapshot(db); }
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const sig = (d) => JSON.stringify([d.users, d.recurring, d.skips, d.ranks, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
+const sig = (d) => JSON.stringify([d.users, d.recurring, d.skips, d.ranks, d.dayRequests, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
 /** Haalt de nieuwste stand op en ververst het scherm als er iets is veranderd (Supabase-modus). */
 export async function refresh() {
   if (!REMOTE || !sessionId || isSaving()) return;
@@ -464,17 +464,35 @@ export function requestRanks(r) {
       const i = list.findIndex((x) => x.id === r.id);
       if (i >= 0) out.push({ date: d, rank: i + 1, total: list.length });
     } else {
-      const k = (db.ranks || []).find((x) => x.requestId === r.id && x.date === d);
+      const k = (db.dayRequests || []).find((x) => x.requestId === r.id && x.date === d) || (db.ranks || []).find((x) => x.requestId === r.id && x.date === d);
       if (k) out.push({ date: d, rank: k.rank, total: k.total });
     }
   }
   return out;
 }
-/** Hoeveel anderen hebben er op deze dagen al vrij gevraagd (zonder afgewezen aanvragen)? Voor het aanvraagformulier. */
-export async function dayCounts(dates) {
-  if (REMOTE && !isManager()) { try { return (await remote.dayCounts(dates)) || {}; } catch { return {}; } }
-  const mine = me()?.id;
-  return Object.fromEntries(dates.map((d) => [d, db.unavailability.filter((x) => x.status !== ST.NEE && x.userId !== mine && x.dates.includes(d)).length]));
+const reqName = (x) => (x.userId ? userName(x.userId) : x.personName || 'Onbekend');
+/** Wie vroeg er op deze dag vrij? Op volgorde van indienen, zonder afgewezen aanvragen: [{ rank, name, status, isMe, requestId }]. */
+export function dayWho(date) {
+  if (!REMOTE || isManager()) {
+    const mine = me()?.id;
+    return db.unavailability.filter((x) => x.status !== ST.NEE && x.dates.includes(date))
+      .sort((a, b) => a.submittedAt - b.submittedAt || (a.id < b.id ? -1 : 1))
+      .map((x, i) => ({ date, rank: i + 1, name: reqName(x), status: x.status, isMe: x.userId === mine, requestId: x.id }));
+  }
+  return (db.dayRequests || []).filter((x) => x.date === date).sort((a, b) => a.rank - b.rank);
+}
+/** Per dag (vanaf vandaag) van een verzoek: wie er die dag allemaal vrij vroeg. */
+export function requestWho(r) {
+  if (r.status === ST.NEE) return [];
+  return [...r.dates].filter((d) => d >= today()).sort().map((d) => ({ date: d, list: dayWho(d) })).filter((x) => x.list.some((y) => y.requestId === r.id));
+}
+/** Wie heeft er op deze dagen al vrij gevraagd (zonder mijzelf)? Voor het aanvraagformulier: { datum: [{ rank, name, status }] }. */
+export async function dayRequestsFor(dates) {
+  if (REMOTE && !isManager()) {
+    try { const m = await remote.dayRequestsFor(dates); if (m) { Object.keys(m).forEach((d) => { m[d] = m[d].filter((x) => !x.isMe); }); return m; } } catch { /* val terug */ }
+    return {};
+  }
+  return Object.fromEntries(dates.map((d) => [d, dayWho(d).filter((x) => !x.isMe)]));
 }
 export function withdrawUnavailability(id) { db.unavailability = db.unavailability.filter((r) => r.id !== id); commit(); }
 /** Diensten van een persoon op de gevraagde dagen (voor de waarschuwing bij goedkeuren). */

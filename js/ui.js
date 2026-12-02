@@ -161,6 +161,15 @@ export function rankChips(ranks, label = 'Volgorde') {
   return `<div class="rank-row"><span class="muted small">${esc(label)}:</span>${shown.map((x) => `<span class="rank-day" title="Nummer ${x.rank} van ${x.total} aanvragen voor ${esc(fmtLong(x.date))}"><span class="rank-date">${esc(fmtShort(x.date))}</span><b class="rank" aria-label="nummer ${x.rank}">${x.rank}</b></span>`).join('')}${ranks.length > shown.length ? '<span class="muted small">…</span>' : ''}</div>`;
 }
 
+/** "Wie vroeg ook vrij?": per dag de namen in volgorde van indienen, met status. open = standaard uitgeklapt. */
+export function whoHtml(items, { open = false, currentId = null } = {}) {
+  if (!items.length) return '';
+  const others = new Set(items.flatMap((i) => i.list.filter((x) => x.requestId !== currentId && !x.isMe).map((x) => x.name))).size;
+  const day = (it) => `<div class="who-day"><span class="who-date">${esc(fmtShort(it.date))}</span><span class="who-list">${it.list.map((x) =>
+    `<span class="who${x.requestId === currentId ? ' cur' : ''}"><b class="rank">${x.rank}</b>${esc(x.isMe ? 'Jij' : x.name)}<small${x.status === 'goedgekeurd' ? ' class="ok"' : ''}>${x.status === 'goedgekeurd' ? 'goedgekeurd' : 'in afwachting'}</small></span>`).join('')}${it.list.length === 1 ? '<span class="muted small">Verder niemand</span>' : ''}</span></div>`;
+  return `<details class="rank-who"${open ? ' open' : ''}><summary>Wie vroeg ook vrij? <span class="muted">${others ? `(${others} ${others === 1 ? 'collega' : 'collega’s'})` : '(niemand anders)'}</span></summary>${items.slice(0, 14).map(day).join('')}</details>`;
+}
+
 // ---------- Tabs & regels ----------
 export const tabs = (items, active) => `<div class="tabs" role="tablist">${items.map((t) =>
   `<button type="button" role="tab" aria-selected="${t.id === active}" class="tab${t.id === active ? ' active' : ''}" data-action="tab" data-tab="${t.id}">${esc(t.label)}${t.count ? `<span class="count">${t.count}</span>` : ''}</button>`).join('')}</div>`;

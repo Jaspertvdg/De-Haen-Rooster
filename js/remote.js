@@ -63,6 +63,8 @@ function niceError(e) {
   return m || 'Onbekende fout.';
 }
 
+const mapDayRow = (r) => ({ date: r.date, requestId: r.request_id, rank: r.rank, name: r.name, status: r.status, isMe: !!r.is_me });
+
 function urlB64ToUint8Array(b64) {
   const pad = '='.repeat((4 - (b64.length % 4)) % 4);
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
@@ -141,12 +143,21 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       out.notifications = out.notifications.slice(0, 200).sort((a, b) => (a.id < b.id ? -1 : 1));
       const st = must(await client.from('settings').select('*').limit(1));
       if (st[0]) out.settings.autoApproveHours = !!st[0].auto_approve_hours;
-      // Volgnummer van eigen verzoeken om vrij (zonder namen van collega's); ontbreekt de database-functie, dan geen nummers
-      out.ranks = [];
+      // Wie vroeg die dag vrij? Voor de dagen waarop ik zelf vrij heb gevraagd: alle niet-afgewezen verzoeken met voornaam, status en
+      // volgnummer (database-functie day_requests, migratie 007). Zonder die migratie vallen we terug op alleen het eigen volgnummer (006).
+      out.ranks = []; out.dayRequests = [];
       try {
-        const { data, error } = await client.rpc('my_request_ranks');
-        if (!error && data) out.ranks = data.map((r) => ({ requestId: r.request_id, date: r.date, rank: r.rank, total: r.total }));
-      } catch { /* geen migratie 006 */ }
+        const t = today();
+        const mine = [...new Set(out.unavailability.filter((r) => r.userId === userId && r.status !== 'afgewezen').flatMap((r) => r.dates).filter((d) => d >= t))];
+        if (mine.length) {
+          const { data, error } = await client.rpc('day_requests', { p_dates: mine });
+          if (!error && data) out.dayRequests = data.map(mapDayRow);
+          else {
+            const r2 = await client.rpc('my_request_ranks');
+            if (!r2.error && r2.data) out.ranks = r2.data.map((r) => ({ requestId: r.request_id, date: r.date, rank: r.rank, total: r.total }));
+          }
+        }
+      } catch { /* geen migratie 006/007: geen nummers */ }
       return out;
     },
 
@@ -263,11 +274,13 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       const sub = reg ? await reg.pushManager.getSubscription() : null;
       if (sub) await client.rpc('delete_push_subscription', { p_endpoint: sub.endpoint });
     },
-    /** Hoeveel anderen hebben er op deze dagen al vrij gevraagd? ({ datum: aantal }, of null als de functie ontbreekt) */
-    async dayCounts(dates) {
-      const { data, error } = await client.rpc('unavailability_day_counts', { p_dates: dates });
+    /** Wie heeft er op deze dagen al vrij gevraagd? ({ datum: [{ rank, name, status, isMe, requestId }] }, of null als de functie ontbreekt) */
+    async dayRequestsFor(dates) {
+      const { data, error } = await client.rpc('day_requests', { p_dates: dates });
       if (error || !data) return null;
-      return Object.fromEntries(data.map((r) => [r.date, r.n]));
+      const out = {};
+      for (const r of data) (out[r.date] ||= []).push(mapDayRow(r));
+      return out;
     },
     /** Ondersteunt de database al vaste diensten (migratie 004)? */
     supportsRecurring() { return !!caps?.recurring; },
