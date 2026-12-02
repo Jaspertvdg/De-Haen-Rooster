@@ -413,3 +413,5 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .m-hint { margin-top: 10px; }
 @media (min-width: 640px) { .m-cell { min-height: 88px; padding: 6px; } .m-pill { min-width: 20px; height: 20px; font-size: 12px; } }
 .roster-tools .chip-toggle { margin-left: auto; }
+.mx-btn { width: calc(100% - 4px); border: 0; font-family: inherit; text-align: center; cursor: pointer; }
+.mx-q { display: inline-block; background: #fff; color: var(--red-dark); border-radius: 50%; width: 15px; height: 15px; line-height: 15px; font-size: 11px; }
