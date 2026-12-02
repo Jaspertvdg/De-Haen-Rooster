@@ -179,8 +179,17 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
       const ok = await confirmDialog({ title: 'Dienst verwijderen?', message: `Deze dienst op ${fmtLong(editing.date)} wordt verwijderd${editing.userId ? ` en ${store.userName(editing.userId)} krijgt een melding` : ''}.`, confirm: 'Verwijderen', danger: true });
       if (!ok) return;
     }
-    store.deleteShift(editing.id, scope);
-    toast(scope === 'following' ? 'Vaste dienst gestopt' : 'Dienst verwijderd', 'ok');
+    // Heeft de medewerker voor deze dag al uren ingevoerd (en misschien goedgekeurd gekregen)? Die blijven anders meetellen.
+    let removeHours = false;
+    const hours = store.hoursLinkedTo(editing);
+    if (hours) {
+      const choice = await choiceDialog({ title: 'Uren ook verwijderen?', message: `${store.userName(editing.userId)} heeft voor ${fmtLong(editing.date)} al uren ingevoerd (${hours.start} - ${hours.end}${hours.brk ? `, pauze ${hours.brk} min` : ''}, ${hours.status === 'goedgekeurd' ? 'goedgekeurd' : hours.status === 'afgewezen' ? 'afgewezen' : 'in afwachting'}). Die tellen anders nog mee in de gewerkte uren.`,
+        options: [{ label: 'Uren ook verwijderen', value: 'remove', danger: true }, { label: 'Uren laten staan', value: 'keep' }], cancel: 'Niet verwijderen' });
+      if (!choice) return;
+      removeHours = choice === 'remove';
+    }
+    store.deleteShift(editing.id, scope, { removeHours });
+    toast(scope === 'following' ? 'Vaste dienst gestopt' : removeHours ? 'Dienst en uren verwijderd' : 'Dienst verwijderd', 'ok');
     m.close(true);
   }
   return m;

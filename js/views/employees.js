@@ -59,13 +59,20 @@ function openHours(userId) {
         <div class="summary-sub">${h.pending ? `<span>In afwachting <b>${fmtHours(h.pending)}</b></span>` : ''}${h.planned ? `<span>Gepland <b>${fmtHours(h.planned)}</b></span>` : ''}${h.missing ? `<span class="missing">${h.missing} ${h.missing === 1 ? 'dag' : 'dagen'} nog niet ingevuld</span>` : ''}</div></section>
       <div class="stack tight">${days.length ? days.map((e) => `<div class="card hrs-day"><span class="day-date"><b>${fmtShort(e.date).split(' ')[0]}</b>${parse(e.date).getDate()}</span>
           <span class="day-body"><span>${fmtRange(e.start, e.end)}${e.brk ? ` · pauze ${e.brk} min` : ''}</span></span>
-          <span class="day-right"><strong>${fmtHours(netMinutes(e.start, e.end, e.brk))}</strong>${statusChip(e.status)}</span></div>`).join('') : '<div class="empty small">Geen uren ingevoerd in deze maand.</div>'}</div>
+          <span class="day-right"><strong>${fmtHours(netMinutes(e.start, e.end, e.brk))}</strong>${statusChip(e.status)}<button type="button" class="btn btn-danger-outline btn-sm hrs-del" data-h="del" data-id="${esc(e.id)}">Verwijderen</button></span></div>`).join('') : '<div class="empty small">Geen uren ingevoerd in deze maand.</div>'}</div>
       <h3 class="hrs-h">Afgelopen 12 maanden</h3>
       <div class="card hrs-months">${months.map((mm) => { const s = store.hoursSummary(userId, mm, monthEnd(mm)); return `<button type="button" class="hrs-m${mm === mo ? ' sel' : ''}" data-h="month" data-month="${mm}"><span>${monthLabel(mm)}</span><span>${s.pending ? `<small class="muted">+${fmtHours(s.pending)} in afw. </small>` : ''}<strong>${fmtHours(s.worked)}</strong></span></button>`; }).join('')}</div>`);
   };
   m.el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-h]');
     if (!b) return;
+    if (b.dataset.h === 'del') {
+      const en = store.entriesOf(userId, '0000-01-01', '9999-12-31').find((x) => x.id === b.dataset.id);
+      if (!en) return;
+      confirmDialog({ title: 'Uren verwijderen?', message: `De uren van ${u.name} op ${fmtShort(en.date)} (${fmtRange(en.start, en.end)}, ${fmtHours(netMinutes(en.start, en.end, en.brk))}) worden verwijderd en tellen niet meer mee. ${u.name} krijgt hiervan een melding.`, confirm: 'Verwijderen', danger: true })
+        .then((ok) => { if (ok) { store.deleteEntry(en.id); toast('Uren verwijderd', 'ok'); render(); } });
+      return;
+    }
     if (b.dataset.h === 'prev') mo = addMonths(mo, -1);
     else if (b.dataset.h === 'next') mo = addMonths(mo, 1);
     else mo = b.dataset.month;

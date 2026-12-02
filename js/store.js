@@ -357,11 +357,13 @@ function afterRecurringChange() {
 }
 /**
  * Dienst verwijderen. Bij een vaste dienst: scope 'one' = alleen deze dag (de reeks blijft bestaan, deze dag wordt
- * overgeslagen), 'following' = deze en alle volgende weken (de reeks stopt).
+ * overgeslagen), 'following' = deze en alle volgende weken (de reeks stopt). removeHours: verwijder ook de ingevoerde
+ * uren van die dag (als er geen andere dienst van die persoon overblijft).
  */
-export function deleteShift(id, scope = 'one') {
+export function deleteShift(id, scope = 'one', { removeHours = false } = {}) {
   const s = shift(id);
   if (!s) return;
+  if (removeHours) { const e = hoursLinkedTo(s); if (e) removeEntry(e, 'de bedrijfsmanager'); }
   const r = s.recurringId ? recurringOf(s.recurringId) : null;
   if (s.userId) {
     notify(s.userId, r && scope === 'following'
@@ -550,7 +552,28 @@ export function saveEntry({ userId, date, start, end, brk = 0 }) {
   commit();
   return e;
 }
-export function deleteEntry(id) { db.entries = db.entries.filter((e) => e.id !== id); commit(); }
+/** Uren verwijderen. Doet de bedrijfsmanager dat bij een ander, dan krijgt die medewerker een melding. */
+export function deleteEntry(id) {
+  const e = db.entries.find((x) => x.id === id);
+  if (!e) return;
+  removeEntry(e, 'de bedrijfsmanager');
+  commit();
+}
+function removeEntry(e, door) {
+  db.entries = db.entries.filter((x) => x.id !== e.id);
+  if (e.userId !== me()?.id) notify(e.userId, `Je uren van ${fmtLong(e.date)} (${netMinutes(e.start, e.end, e.brk) ? `${Math.floor(netMinutes(e.start, e.end, e.brk) / 60)}:${String(netMinutes(e.start, e.end, e.brk) % 60).padStart(2, '0')} u` : 'uren'}) zijn verwijderd door ${door}.`, '#/uren');
+}
+/**
+ * De ingevoerde uren die bij het verwijderen van deze dienst mogelijk ook weg moeten: de uren van die persoon op die
+ * dag, als er die dag geen andere dienst van hem of haar overblijft.
+ */
+export function hoursLinkedTo(s) {
+  if (!s.userId || !WORK_TYPES.includes(s.type)) return null;
+  const e = entryFor(s.userId, s.date);
+  if (!e) return null;
+  const other = db.shifts.some((x) => x.id !== s.id && x.userId === s.userId && x.date === s.date && WORK_TYPES.includes(x.type));
+  return other ? null : e;
+}
 export function decideEntry(id, approve, note) {
   const e = db.entries.find((x) => x.id === id);
   if (!e || e.status !== ST.WACHT) return;

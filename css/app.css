@@ -316,6 +316,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .hrs-num { font-size: 20px; font-weight: 700; white-space: nowrap; }
 .emp.hrs { align-items: center; }
 .hrs-day { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.hrs-del { margin-top: 4px; min-height: 30px; font-size: 12px; padding: 0 10px; }
 .hrs-h { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
 .hrs-months { padding: 4px 12px; }
 .hrs-m { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 0; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; font-size: 15px; }
