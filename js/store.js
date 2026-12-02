@@ -14,7 +14,7 @@ const KEY = 'dehaen.rooster.v1';
 const SKEY = 'dehaen.rooster.sessie';
 const REMOTE = !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
 export const isRemote = () => REMOTE;
-const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], recurring: [], skips: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
+const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], recurring: [], skips: [], ranks: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
 let db = emptyDb();
 let remote = null, snap = null, flushing = false, dirty = false, reloadAfterFlush = false, materializeAfterFlush = false;
 let sessionId = null;
@@ -44,7 +44,7 @@ async function flush() {
 }
 async function reload() { db = await remote.loadAll(sessionId); snap = remote.snapshot(db); }
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const sig = (d) => JSON.stringify([d.users, d.recurring, d.skips, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
+const sig = (d) => JSON.stringify([d.users, d.recurring, d.skips, d.ranks, d.shifts, d.unavailability, d.swaps, d.entries, d.notifications.filter((n) => n.userId === sessionId), d.settings].map((x) => (Array.isArray(x) ? [...x].sort(byId) : x)));
 /** Haalt de nieuwste stand op en ververst het scherm als er iets is veranderd (Supabase-modus). */
 export async function refresh() {
   if (!REMOTE || !sessionId || isSaving()) return;
@@ -445,8 +445,36 @@ export function addUnavailability({ userId, dates, allDay, start, end, reason })
   const r = { id: uid(), userId, dates: [...new Set(dates)].sort(), allDay, start: allDay ? '' : start, end: allDay ? '' : end, reason: (reason || '').trim(), status: ST.WACHT, submittedAt: Date.now(), decidedAt: null, decidedBy: null, managerNote: '' };
   db.unavailability.push(r);
   notifyManagers(`${userName(userId)} vraagt onbeschikbaarheid aan (${fmtDateRanges(r.dates)}).`, '#/goedkeuringen/onbeschikbaarheid');
+  if (REMOTE) reloadAfterFlush = true; // het volgnummer komt uit de database
   commit();
   return r;
+}
+/**
+ * Volgnummer van een verzoek om vrij per dag (vanaf vandaag): "jij bent de 3e die op deze dag vrij vraagt".
+ * Volgorde = tijdstip van indienen; afgewezen aanvragen tellen niet mee. Manager en demo rekenen het zelf uit; een
+ * medewerker krijgt het uit de database (die de aanvragen van collega's niet laat zien).
+ */
+export function requestRanks(r) {
+  if (r.status === ST.NEE) return [];
+  const complete = !REMOTE || isManager();
+  const out = [];
+  for (const d of [...r.dates].filter((x) => x >= today()).sort()) {
+    if (complete) {
+      const list = db.unavailability.filter((x) => x.status !== ST.NEE && x.dates.includes(d)).sort((a, b) => a.submittedAt - b.submittedAt || (a.id < b.id ? -1 : 1));
+      const i = list.findIndex((x) => x.id === r.id);
+      if (i >= 0) out.push({ date: d, rank: i + 1, total: list.length });
+    } else {
+      const k = (db.ranks || []).find((x) => x.requestId === r.id && x.date === d);
+      if (k) out.push({ date: d, rank: k.rank, total: k.total });
+    }
+  }
+  return out;
+}
+/** Hoeveel anderen hebben er op deze dagen al vrij gevraagd (zonder afgewezen aanvragen)? Voor het aanvraagformulier. */
+export async function dayCounts(dates) {
+  if (REMOTE && !isManager()) { try { return (await remote.dayCounts(dates)) || {}; } catch { return {}; } }
+  const mine = me()?.id;
+  return Object.fromEntries(dates.map((d) => [d, db.unavailability.filter((x) => x.status !== ST.NEE && x.userId !== mine && x.dates.includes(d)).length]));
 }
 export function withdrawUnavailability(id) { db.unavailability = db.unavailability.filter((r) => r.id !== id); commit(); }
 /** Diensten van een persoon op de gevraagde dagen (voor de waarschuwing bij goedkeuren). */

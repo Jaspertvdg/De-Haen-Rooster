@@ -312,6 +312,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .install-help p { margin: 8px 0; }
 .switch-row small { font-weight: 400; }
 
+/* ---------- Volgorde van verzoeken om vrij ---------- */
+.rank-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 4px; }
+.rank-day { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); border-radius: 999px; padding: 2px 3px 2px 10px; font-size: 13px; }
+.rank { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 12px; background: var(--red); color: #fff; font-size: 13px; font-weight: 700; }
+.rank-box { margin: 6px 0 10px; }
+
 /* ---------- Gewerkte uren per medewerker ---------- */
 .hrs-num { font-size: 20px; font-weight: 700; white-space: nowrap; }
 .emp.hrs { align-items: center; }

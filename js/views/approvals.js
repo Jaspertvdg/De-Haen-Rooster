@@ -2,7 +2,7 @@
 import * as store from '../store.js';
 import { esc, fmtDateRanges, fmtShort, fmtLong, fmtRange, fmtHours, netMinutes, fmtStamp, shiftTime } from '../util.js';
 import { ST, SWAP, ST_LABEL, SWAP_LABEL, DEPTS, ROLES } from '../constants.js';
-import { toast, tabs, empty, shiftLine, chip, alertBox } from '../ui.js';
+import { toast, tabs, empty, shiftLine, chip, alertBox, rankChips } from '../ui.js';
 
 let tab = 'unav';
 const SLUG = { onbeschikbaarheid: 'unav', ruilverzoeken: 'swaps', uren: 'entries', aanmeldingen: 'accounts' };
@@ -19,6 +19,7 @@ function unavCard(r) {
   return `<article class="card req approval">
     <header class="req-head"><strong>${esc(store.userName(r.userId))}</strong>${chip('Onbeschikbaar', 'nee')}</header>
     <div class="req-line">${fmtDateRanges(r.dates)} · ${r.allDay ? 'Hele dag' : `${r.start} - ${r.end}`}</div>
+    ${rankChips(store.requestRanks(r), 'Volgorde')}
     ${r.reason ? `<p class="req-note">“${esc(r.reason)}”</p>` : ''}
     ${clash.length ? alertBox(`Staat die dag ingeroosterd: ${clash.map((s) => `${fmtShort(s.date)} ${shiftTime(s)}`).join(', ')}.`) : ''}
     <p class="req-sub">Aangevraagd ${fmtStamp(r.submittedAt)}</p>

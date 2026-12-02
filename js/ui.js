@@ -1,5 +1,5 @@
 // Gedeelde UI-bouwstenen: iconen, modals, toasts, kaarten.
-import { esc, fmtLong, shiftTime, noEnd } from './util.js';
+import { esc, fmtLong, fmtShort, shiftTime, noEnd } from './util.js';
 import { TYPES, ST_LABEL, SWAP_LABEL, SWAP } from './constants.js';
 import * as store from './store.js';
 
@@ -153,6 +153,13 @@ export function choiceDialog({ title, message, options, cancel = 'Annuleer' }) {
 export const field = (label, control, { id = '', hint = '' } = {}) =>
   `<div class="field"><label${id ? ` for="${id}"` : ''}>${esc(label)}</label>${control}${hint ? `<div class="field-hint">${hint}</div>` : ''}</div>`;
 export const alertBox = (html, kind = 'warn') => `<div class="alert alert-${kind}" role="${kind === 'warn' ? 'alert' : 'note'}">${icon('alert', 18)}<div>${html}</div></div>`;
+
+/** Volgnummers van een verzoek om vrij: per dag een rondje met 1, 2, 3, ... (hoeveelste er die dag vrij vraagt). */
+export function rankChips(ranks, label = 'Volgorde') {
+  if (!ranks.length) return '';
+  const shown = ranks.slice(0, 14);
+  return `<div class="rank-row"><span class="muted small">${esc(label)}:</span>${shown.map((x) => `<span class="rank-day" title="Nummer ${x.rank} van ${x.total} aanvragen voor ${esc(fmtLong(x.date))}"><span class="rank-date">${esc(fmtShort(x.date))}</span><b class="rank" aria-label="nummer ${x.rank}">${x.rank}</b></span>`).join('')}${ranks.length > shown.length ? '<span class="muted small">…</span>' : ''}</div>`;
+}
 
 // ---------- Tabs & regels ----------
 export const tabs = (items, active) => `<div class="tabs" role="tablist">${items.map((t) =>

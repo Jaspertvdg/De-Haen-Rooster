@@ -2,7 +2,7 @@
 import { uid, today, addDays, parse, toMin, fromMin, fmtLong, span } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 
-export const SEED_VERSION = 6;
+export const SEED_VERSION = 7;
 const PASSWORD = 'dehaen';
 const MIN = 60000;
 
@@ -93,6 +93,7 @@ export function seed() {
   for (let i = shifts.length - 1; i >= 0; i--) if (shifts[i].userId === byName('Benine').id && shifts[i].date === freeDay) shifts.splice(i, 1);
   unav('Benine', [2], { reason: 'Tentamen', status: ST.OK, decidedAt: now - 20 * 3600 * MIN, decidedBy: manager, submittedAt: now - 30 * 3600 * MIN });
   unav('Romy', [9, 10], { reason: 'Familiebezoek' });
+  unav('Ole', [9], { reason: 'Familiefeest', submittedAt: now - 3 * 3600 * MIN }); // zelfde dag als Romy, later ingediend: nummer 2
   unav('Zoe', [5], { allDay: false, start: '17:00', end: '20:00', reason: 'Bruiloft van een vriend', submittedAt: now - 2 * 3600 * MIN });
   unav('Fay', [-6], { reason: 'Concert', status: ST.NEE, decidedAt: now - 7 * 86400000, decidedBy: manager, managerNote: 'Te druk, helaas.', submittedAt: now - 9 * 86400000 });
 

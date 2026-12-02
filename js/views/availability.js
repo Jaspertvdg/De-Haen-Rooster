@@ -2,13 +2,14 @@
 import * as store from '../store.js';
 import { esc, today, addDays, fmtDateRanges, fmtShort, datesBetween, fmtStamp } from '../util.js';
 import { ST } from '../constants.js';
-import { openModal, toast, field, alertBox, statusChip, empty, confirmDialog, icon } from '../ui.js';
+import { openModal, toast, field, alertBox, statusChip, empty, confirmDialog, icon, rankChips } from '../ui.js';
 
 function card(r) {
   const tijd = r.allDay ? 'Hele dag' : `${r.start} - ${r.end}`;
   return `<article class="card req" style="--c:var(--c-onbeschikbaar)">
     <header class="req-head"><strong>${fmtDateRanges(r.dates)}</strong>${statusChip(r.status)}</header>
     <div class="req-line">${tijd}${r.reason ? ` · ${esc(r.reason)}` : ''}</div>
+    ${rankChips(store.requestRanks(r), 'Jij bent nummer')}
     ${r.managerNote ? `<p class="req-note">Opmerking manager: ${esc(r.managerNote)}</p>` : ''}
     ${r.decidedAt ? `<p class="req-sub">${r.status === ST.OK ? 'Goedgekeurd' : 'Afgewezen'} door ${esc(store.userName(r.decidedBy))} · ${fmtStamp(r.decidedAt)}</p>` : `<p class="req-sub">Aangevraagd op ${fmtStamp(r.submittedAt)}</p>`}
     ${r.status === ST.WACHT ? `<div class="req-actions"><button class="btn btn-ghost" data-action="unav-withdraw" data-id="${r.id}">Intrekken</button></div>` : ''}
@@ -63,6 +64,7 @@ export function openUnavForm(startDate = today()) {
         ${field('Tot', `<input type="time" id="ua-end" step="300" value="${st.end}">`, { id: 'ua-end' })}
       </div></div>
       ${field('Reden (optioneel)', `<input type="text" id="ua-reason" maxlength="150" placeholder="Bijv. tandarts">`, { id: 'ua-reason' })}
+      <div id="ua-rank" aria-live="polite"></div>
       <div id="ua-warn" aria-live="polite"></div>
       <div id="ua-error" class="form-error" role="alert"></div>
     </div>`,
@@ -80,6 +82,19 @@ export function openUnavForm(startDate = today()) {
     const clash = dates.length ? store.shiftsOnDates(me.id, dates, allDay, $('#ua-start').value, $('#ua-end').value) : [];
     $('#ua-warn').innerHTML = clash.length ? alertBox(`Let op: je staat al ingeroosterd op ${clash.map((s) => fmtShort(s.date)).join(', ')}. De bedrijfsmanager beslist of je vrij krijgt.`) : '';
   };
+  // Hoeveelste zou je zijn? (anderen die al vrij hebben gevraagd op de gekozen dagen)
+  let rankReq = 0;
+  const rankPreview = async () => {
+    const ds = chosenDates().filter((d) => d >= today()).slice(0, 14);
+    const mine = ++rankReq;
+    if (!ds.length) { $('#ua-rank').innerHTML = ''; return; }
+    const counts = await store.dayCounts(ds);
+    if (mine !== rankReq || !$('#ua-rank')) return;
+    const ranks = ds.map((d) => ({ date: d, rank: (counts[d] || 0) + 1, total: (counts[d] || 0) + 1 }));
+    const some = ranks.some((x) => x.rank > 1);
+    $('#ua-rank').innerHTML = `<div class="rank-box">${rankChips(ranks, 'Als je dit nu aanvraagt, ben je nummer')}<p class="muted small">${some ? 'Een hoger nummer betekent dat er al collega’s vrij hebben gevraagd op die dag.' : 'Nog niemand heeft op deze dag vrij gevraagd.'}</p></div>`;
+  };
+  const refreshHints = () => { warn(); rankPreview(); };
   renderChips();
   m.el.addEventListener('click', (e) => {
     const modeBtn = e.target.closest('[data-mode]');
@@ -87,7 +102,7 @@ export function openUnavForm(startDate = today()) {
       st.mode = modeBtn.dataset.mode;
       m.$$('[data-mode]').forEach((b) => b.classList.toggle('active', b === modeBtn));
       $('#ua-dagen').hidden = st.mode !== 'dagen'; $('#ua-periode').hidden = st.mode !== 'periode';
-      warn();
+      refreshHints();
     }
     if (e.target.closest('#ua-add')) {
       const v = $('#ua-date').value;
@@ -95,16 +110,16 @@ export function openUnavForm(startDate = today()) {
       if (v < today()) { $('#ua-error').textContent = 'Kies een datum vanaf vandaag.'; return; }
       $('#ua-error').textContent = '';
       if (!st.dates.includes(v)) st.dates.push(v);
-      st.dates.sort(); renderChips(); warn();
+      st.dates.sort(); renderChips(); refreshHints();
       $('#ua-date').value = addDays(v, 1);
     }
     const rm = e.target.closest('[data-rm]');
-    if (rm) { st.dates = st.dates.filter((d) => d !== rm.dataset.rm); renderChips(); warn(); }
+    if (rm) { st.dates = st.dates.filter((d) => d !== rm.dataset.rm); renderChips(); refreshHints(); }
   });
   m.el.addEventListener('change', (e) => {
     if (e.target.id === 'ua-allday') $('#ua-times').hidden = e.target.checked;
     if (e.target.id === 'ua-from' && $('#ua-to').value < e.target.value) $('#ua-to').value = e.target.value;
-    warn();
+    refreshHints();
   });
   function send() {
     const err = (t) => { $('#ua-error').textContent = t; };

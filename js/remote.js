@@ -141,6 +141,12 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       out.notifications = out.notifications.slice(0, 200).sort((a, b) => (a.id < b.id ? -1 : 1));
       const st = must(await client.from('settings').select('*').limit(1));
       if (st[0]) out.settings.autoApproveHours = !!st[0].auto_approve_hours;
+      // Volgnummer van eigen verzoeken om vrij (zonder namen van collega's); ontbreekt de database-functie, dan geen nummers
+      out.ranks = [];
+      try {
+        const { data, error } = await client.rpc('my_request_ranks');
+        if (!error && data) out.ranks = data.map((r) => ({ requestId: r.request_id, date: r.date, rank: r.rank, total: r.total }));
+      } catch { /* geen migratie 006 */ }
       return out;
     },
 
@@ -256,6 +262,12 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       const reg = await navigator.serviceWorker.getRegistration();
       const sub = reg ? await reg.pushManager.getSubscription() : null;
       if (sub) await client.rpc('delete_push_subscription', { p_endpoint: sub.endpoint });
+    },
+    /** Hoeveel anderen hebben er op deze dagen al vrij gevraagd? ({ datum: aantal }, of null als de functie ontbreekt) */
+    async dayCounts(dates) {
+      const { data, error } = await client.rpc('unavailability_day_counts', { p_dates: dates });
+      if (error || !data) return null;
+      return Object.fromEntries(data.map((r) => [r.date, r.n]));
     },
     /** Ondersteunt de database al vaste diensten (migratie 004)? */
     supportsRecurring() { return !!caps?.recurring; },
