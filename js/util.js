@@ -67,6 +67,9 @@ export const span = (start, end) => { let d = toMin(end) - toMin(start); if (d <
 export const netMinutes = (start, end, brk = 0) => Math.max(0, span(start, end) - (Number(brk) || 0));
 /** Tijdsaanduiding van een dienst: "17:00 - 22:00", "17:00 - sluit" of "Hele dag". */
 export const shiftTime = (s) => (s.allDay ? 'Hele dag' : s.untilClose ? `${s.start} - sluit` : !s.end ? `${s.start} - ?` : `${s.start} - ${s.end}`);
+/** Korte tijd voor smalle cellen: "17-22", "17:30-22", "17→" (tot sluit), "12-?" (eindtijd ontbreekt). */
+const hh = (t) => { const [h, m] = t.split(':'); return m === '00' ? String(Number(h)) : `${Number(h)}:${m}`; };
+export const compactTime = (s) => (s.allDay ? 'hele dag' : s.untilClose ? `${hh(s.start)}→` : !s.end ? `${hh(s.start)}-?` : `${hh(s.start)}-${hh(s.end)}`);
 /** Dienst met een begintijd maar nog geen eindtijd (en niet "tot sluit"): de manager moet die nog invullen. */
 export const noEnd = (s) => s.type !== 'agenda' && !s.allDay && !s.untilClose && !s.end;
 /** Eindtijd voor berekeningen: een dienst tot sluit telt tot het einde van de dag. */

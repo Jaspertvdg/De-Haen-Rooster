@@ -1,7 +1,7 @@
 // Rooster: per dag, per week of per maand
 import * as store from '../store.js';
-import { today, addDays, weekStart, monthStart, monthEnd, isoWeek, fmtLong, fmtShort, fmtDM, relLabel, shiftTime, noEnd, parse, iso, esc, MAANDEN } from '../util.js';
-import { TYPES, TYPE_ORDER } from '../constants.js';
+import { today, addDays, weekStart, monthStart, monthEnd, isoWeek, fmtLong, fmtShort, fmtDM, fmtHours, relLabel, shiftTime, compactTime, noEnd, span, parse, iso, esc, DAGEN_KORT, MAANDEN } from '../util.js';
+import { TYPES, TYPE_ORDER, WORK_TYPES, DEPTS } from '../constants.js';
 import { shiftCard, icon, openModal } from '../ui.js';
 import { openShiftForm } from './shiftform.js';
 
@@ -11,10 +11,13 @@ const KEY = 'dehaen.rooster.weergave';
 
 // Weergave en filter zijn een gemak per apparaat (localStorage), de datum is het ankerpunt voor alle drie.
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-const write = () => { try { localStorage.setItem(KEY, JSON.stringify({ mode, mine })); } catch { /* privémodus */ } };
+const write = () => { try { localStorage.setItem(KEY, JSON.stringify({ mode, mine, weekLayout, monthLayout })); } catch { /* privémodus */ } };
 const saved = read();
 let mode = MODES[saved.mode] ? saved.mode : 'dag';
 let mine = !!saved.mine;
+// Week: onder elkaar (verticaal) of als tabel met de dagen naast elkaar (horizontaal). Maand (manager): kalender of per medewerker.
+let weekLayout = saved.weekLayout === 'horizontaal' ? 'horizontaal' : 'verticaal';
+let monthLayout = saved.monthLayout === 'medewerkers' ? 'medewerkers' : 'kalender';
 let date = today();
 export const setRosterDate = (d) => { date = d; };
 
@@ -97,6 +100,92 @@ function monthView(me) {
     <div class="m-legend">${legend}</div>`;
 }
 
+// ---------- Tabel: medewerkers onder elkaar, dagen naast elkaar (week horizontaal, maand per medewerker) ----------
+const LIGHT = new Set(['agenda', 'bediening', 'beschikbaar', 'spoelkeuken']); // donkere tekst op lichte kleuren
+const workMinutes = (e) => (WORK_TYPES.includes(e.type) && !e.allDay && !e.untilClose && e.end ? span(e.start, e.end) : 0);
+
+function matrixView(me, from, to, wide) {
+  const manager = store.isManager(me);
+  const dates = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+  const map = store.rangeEntries(from, to);
+  const t = today();
+  const cells = new Map(), agenda = new Map(), unlinked = new Map();
+  const add = (m, k, d, e) => { if (!m.has(k)) m.set(k, new Map()); const dm = m.get(k); if (!dm.has(d)) dm.set(d, []); dm.get(d).push(e); };
+  for (const [d, list] of map) {
+    for (const e of list) {
+      if (e.type === 'agenda') { add(agenda, 'a', d, e); continue; }
+      const key = store.personKey(e);
+      if (!key) continue;
+      add(cells, key, d, e);
+      if (!e.userId && !unlinked.has(key)) unlinked.set(key, e.personName);
+    }
+  }
+  // rijen: eerst alle accounts per afdeling (ook zonder diensten), dan namen zonder account
+  const groups = [];
+  const users = store.users();
+  for (const dept of [...Object.keys(DEPTS), null]) {
+    groups.push({ label: dept ? DEPTS[dept] : 'Management', rows: users.filter((u) => (u.dept || null) === dept).map((u) => ({ key: u.id, name: u.name, userId: u.id })) });
+  }
+  groups.push({ label: 'Zonder account', rows: [...unlinked].map(([key, name]) => ({ key, name, personName: name })).sort((a, b) => a.name.localeCompare(b.name, 'nl')) });
+  const shown = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !mine || r.key === me.id) })).filter((g) => g.rows.length);
+
+  const chip = (e) => {
+    const c = TYPES[e.type].color;
+    const text = e.type === 'onbeschikbaar' ? (wide ? (e.allDay ? 'Onbeschikbaar' : shiftTime(e)) : '×') : (wide ? shiftTime(e) : compactTime(e));
+    // smalle cel: "16:30-23:30" past niet op één regel, dus begin- en eindtijd onder elkaar
+    const parts = text.split('-');
+    const html = !wide && e.type !== 'onbeschikbaar' && text.length > 6 && parts.length === 2 ? `${esc(parts[0])}<br>${esc(parts[1])}` : esc(text);
+    return `<span class="mx-chip${LIGHT.has(e.type) ? ' light' : ''}" style="--c:${c}" title="${esc(`${TYPES[e.type].label}: ${shiftTime(e)}`)}">${html}</span>`;
+  };
+  const dayCls = (d) => `${[0, 6].includes(parse(d).getDay()) ? ' mx-we' : ''}${d === t ? ' mx-today' : ''}`;
+  const cell = (row, d) => {
+    const list = (cells.get(row.key)?.get(d) || []).sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || store.byStart(a, b));
+    if (!list.length) {
+      return manager ? `<td class="mx-c${dayCls(d)}"><button type="button" class="mx-add" data-action="matrix-add" data-date="${d}" data-user="${esc(row.userId || '')}" data-name="${esc(row.personName || '')}" aria-label="Dienst toevoegen voor ${esc(row.name)} op ${fmtLong(d)}"></button></td>` : `<td class="mx-c${dayCls(d)}"></td>`;
+    }
+    const one = list.length === 1;
+    const act = one ? `data-action="open-shift" data-id="${esc(list[0].id)}"` : `data-action="roster-goto" data-date="${d}"`;
+    return `<td class="mx-c${dayCls(d)}"><button type="button" class="mx-cell" ${act} aria-label="${esc(row.name)}, ${fmtLong(d)}: ${esc(list.map(shiftTime).join(', '))}">${list.map(chip).join('')}</button></td>`;
+  };
+  const stat = (row) => {
+    let n = 0, mins = 0, open = false;
+    for (const list of cells.get(row.key)?.values() || []) for (const e of list) {
+      if (!WORK_TYPES.includes(e.type)) continue;
+      n++; mins += workMinutes(e); if (e.untilClose || noEnd(e)) open = true;
+    }
+    return n ? `${n} ${n === 1 ? 'dienst' : 'diensten'}${mins ? ` · ${fmtHours(mins)}` : ''}${open ? '+' : ''}` : '–';
+  };
+
+  const head = dates.map((d) => `<th class="mx-day${dayCls(d)}" scope="col"><button type="button" data-action="roster-goto" data-date="${d}" aria-label="${fmtLong(d)}"><span>${DAGEN_KORT[parse(d).getDay()]}</span><b>${parse(d).getDate()}</b></button></th>`).join('');
+  const agendaRow = !mine && agenda.size ? `<tr class="mx-agenda"><th class="mx-name" scope="row"><span class="mx-n">Agenda</span></th>${dates.map((d) => {
+    const list = agenda.get('a')?.get(d) || [];
+    return `<td class="mx-c${dayCls(d)}">${list.length ? `<button type="button" class="mx-cell" data-action="roster-goto" data-date="${d}" aria-label="${esc(list.map((e) => e.description).join(', '))}">${list.map((e) => `<span class="mx-chip light" style="--c:${TYPES.agenda.color}" title="${esc(e.description)}">${esc(e.description)}</span>`).join('')}</button>` : ''}</td>`;
+  }).join('')}</tr>` : '';
+  const body = shown.map((g) => `<tr class="mx-group"><th colspan="${dates.length + 1}" scope="colgroup">${g.label}</th></tr>${g.rows.map((r) => `<tr><th class="mx-name" scope="row"><span class="mx-n">${esc(r.name)}</span><small class="mx-stat">${stat(r)}</small></th>${dates.map((d) => cell(r, d)).join('')}</tr>`).join('')}`).join('');
+  const legend = TYPE_ORDER.filter((k) => k !== 'agenda').map((k) => `<span class="m-leg"><span class="m-pill" style="--c:${TYPES[k].color}"></span>${TYPES[k].label}</span>`).join('');
+  const colW = wide ? 112 : 48; // vaste kolombreedte: lange teksten worden afgekapt i.p.v. de kolom te rekken
+  return `<div class="matrix-wrap"><table class="mx ${wide ? 'mx-wide' : 'mx-compact'}" style="width:${118 + dates.length * colW}px"><caption class="sr-only">Rooster per medewerker</caption>
+      <colgroup><col style="width:118px">${dates.map(() => `<col style="width:${colW}px">`).join('')}</colgroup>
+      <thead><tr><th class="mx-name mx-corner" scope="col">Medewerker</th>${head}</tr></thead><tbody>${agendaRow}${body || `<tr><td colspan="${dates.length + 1}" class="empty">Geen medewerkers om te tonen.</td></tr>`}</tbody></table></div>
+    <div class="m-legend">${legend}</div>
+    <p class="m-hint muted small">${wide ? '' : '17-22 = begin- en eindtijd, 17→ = tot sluit, 12-? = eindtijd nog niet ingevuld, × = onbeschikbaar. '}Onder elke naam staan het aantal diensten en de uren (met + als er diensten tot sluit of zonder eindtijd bij zitten). Tik op een dienst voor details${manager ? ', of op een lege plek om een dienst toe te voegen' : ''}.</p>`;
+}
+
+function body(me) {
+  if (mode === 'dag') return dayView(me);
+  if (mode === 'week') return weekLayout === 'horizontaal' ? matrixView(me, weekStart(date), addDays(weekStart(date), 6), true) : weekView(me);
+  return store.isManager(me) && monthLayout === 'medewerkers' ? matrixView(me, monthStart(date), monthEnd(date), false) : monthView(me);
+}
+/** Kleine schakelaar onder Dag | Week | Maand: indeling van de week, of (voor de manager) van de maand. */
+function layoutSwitch(me) {
+  const seg = (items, active, action, label) => `<div class="seg seg-sm" role="tablist" aria-label="${label}">${items.map(([k, v]) =>
+    `<button type="button" role="tab" aria-selected="${active === k}" class="${active === k ? 'active' : ''}" data-action="${action}" data-layout="${k}">${v}</button>`).join('')}</div>`;
+  if (mode === 'week') return seg([['verticaal', 'Verticaal'], ['horizontaal', 'Horizontaal']], weekLayout, 'roster-weeklayout', 'Indeling van de week');
+  if (mode === 'maand' && store.isManager(me)) return seg([['kalender', 'Kalender'], ['medewerkers', 'Medewerkers']], monthLayout, 'roster-monthlayout', 'Indeling van de maand');
+  return '';
+}
+
 export default {
   id: 'rooster',
   title: 'Rooster',
@@ -110,17 +199,20 @@ export default {
         <button class="btn btn-primary btn-sm" data-action="missing-open">Bekijken</button></section>` : '';
     return `${warn}<div class="seg" role="tablist" aria-label="Weergave">${Object.entries(MODES).map(([k, v]) =>
         `<button type="button" role="tab" aria-selected="${mode === k}" class="${mode === k ? 'active' : ''}" data-action="roster-mode" data-mode="${k}">${v}</button>`).join('')}</div>
-      <div class="roster-tools"><button type="button" class="chip-toggle" aria-pressed="${mine}" data-action="roster-mine">${mine ? '✓ Alleen mijn diensten' : 'Alleen mijn diensten'}</button></div>
+      <div class="roster-tools">${layoutSwitch(me)}<button type="button" class="chip-toggle" aria-pressed="${mine}" data-action="roster-mine">${mine ? '✓ Alleen mijn diensten' : 'Alleen mijn diensten'}</button></div>
       <div class="daynav">
         <button class="icon-btn dark" data-action="roster-prev" aria-label="${prev}">${icon('left')}</button>
         <button class="daynav-title" data-action="roster-today" title="Naar vandaag">${title()}</button>
         <button class="icon-btn dark" data-action="roster-next" aria-label="${next}">${icon('right')}</button>
       </div>
-      ${mode === 'dag' ? dayView(me) : mode === 'week' ? weekView(me) : monthView(me)}`;
+      ${body(me)}`;
   },
   handlers: {
     'roster-mode': (el) => { mode = el.dataset.mode; write(); },
     'roster-mine': () => { mine = !mine; write(); },
+    'roster-weeklayout': (el) => { weekLayout = el.dataset.layout; write(); },
+    'roster-monthlayout': (el) => { monthLayout = el.dataset.layout; write(); },
+    'matrix-add': (el) => openShiftForm({ date: el.dataset.date, userId: el.dataset.user, personName: el.dataset.name }),
     'roster-prev': () => shift(-1),
     'roster-next': () => shift(1),
     'roster-today': () => { date = today(); },

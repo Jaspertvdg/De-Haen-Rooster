@@ -116,6 +116,8 @@ export const employees = () => users().filter((u) => u.role === 'medewerker');
 export const user = (id) => db.users.find((u) => u.id === id);
 export const userName = (id) => user(id)?.name ?? 'Onbekend';
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0].toLowerCase();
+/** Sleutel van de persoon bij een regel: het account, of de voornaam zolang er nog geen account is. */
+export const personKey = (e) => e.userId || (e.personName ? `n:${firstName(e.personName)}` : null);
 /** Naam bij een dienst: het account, of de voornaam uit het rooster zolang er nog geen account is gekoppeld. */
 export const displayName = (s) => (s.userId ? userName(s.userId) : s.personName || 'Onbekend');
 

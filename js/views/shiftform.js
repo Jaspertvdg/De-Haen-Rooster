@@ -4,10 +4,10 @@ import { esc, fmtLong, fmtDM, shiftTime } from '../util.js';
 import { TYPES, TYPE_ORDER, WORK_TYPES, HINT_TEXT, DEPTS } from '../constants.js';
 import { openModal, confirmDialog, choiceDialog, toast, field, alertBox, icon } from '../ui.js';
 
-export function openShiftForm({ date, shiftId = null }) {
+export function openShiftForm({ date, shiftId = null, userId = '', personName = '' }) {
   const editing = shiftId ? store.shift(shiftId) : null;
   const st = {
-    date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || '', personName: editing?.personName || '',
+    date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || userId || '', personName: editing?.personName || personName || '',
     start: editing?.start || '17:00', end: editing ? editing.end || '' : '22:00', // bij een bestaande dienst zonder eindtijd blijft het veld leeg
     note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false, recurring: !!editing?.recurringId,
   };

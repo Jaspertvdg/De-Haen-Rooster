@@ -312,6 +312,35 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .install-help p { margin: 8px 0; }
 .switch-row small { font-weight: 400; }
 
+/* ---------- Tabel: medewerkers × dagen ---------- */
+.roster-tools { justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-sm { margin-bottom: 0; padding: 2px; }
+.seg-sm button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.view:has(.matrix-wrap) { max-width: 1400px; }
+.matrix-wrap { overflow: auto; max-height: min(78vh, calc(100dvh - var(--hh) - 230px)); min-height: 300px; background: #fff; border-radius: var(--radius); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); -webkit-overflow-scrolling: touch; }
+.mx { border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; min-width: 100%; }
+.mx th, .mx td { padding: 0; background: #fff; border-bottom: 1px solid var(--line); border-right: 1px solid #F0F0F4; }
+.mx thead th { position: sticky; top: 0; z-index: 3; }
+.mx .mx-name { position: sticky; left: 0; z-index: 2; text-align: left; width: 118px; min-width: 118px; max-width: 118px; padding: 5px 8px; box-shadow: 1px 0 0 var(--line); }
+.mx thead .mx-name { z-index: 4; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); vertical-align: bottom; }
+.mx-n { display: block; font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-stat { display: block; color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.mx-group th { position: sticky; left: 0; text-align: left; padding: 5px 8px; background: #EDEDF1; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.mx-day button { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 4px 0; background: none; border: 0; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+.mx-day b { color: var(--text); font-size: 14px; }
+.mx td.mx-we, .mx th.mx-we { background: #F7F7FA; }
+.mx td.mx-today { background: #FFF3F3; }
+.mx th.mx-today b { color: #fff; background: var(--red); border-radius: 999px; min-width: 22px; line-height: 22px; }
+.mx-c { height: 40px; vertical-align: top; overflow: hidden; }
+.mx-cell, .mx-add { display: block; width: 100%; min-height: 38px; height: 100%; padding: 1px; background: none; border: 0; text-align: center; }
+.mx-add:hover, .mx-add:focus-visible { background: rgba(227, 6, 19, .07); }
+.mx-add:hover::after, .mx-add:focus-visible::after { content: "+"; color: var(--red); font-weight: 700; font-size: 16px; }
+.mx-chip { display: block; margin: 2px; padding: 3px 3px; border-radius: 5px; background: var(--c); color: #fff; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-chip.light { color: #1d1d22; }
+.mx-wide .mx-chip { font-size: 12px; padding: 4px 5px; }
+.mx-compact .mx-chip { font-size: 10px; padding: 3px 1px; margin: 2px 1px; letter-spacing: -.2px; }
+.mx-agenda .mx-name { background: #FFF8DC; }
+
 /* ---------- Eindtijd ontbreekt ---------- */
 .banner.warn { border-left-color: #E6A100; }
 .banner.warn .banner-ico { color: #B07A00; }
@@ -365,3 +394,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .m-leg { display: inline-flex; align-items: center; gap: 5px; }
 .m-hint { margin-top: 10px; }
 @media (min-width: 640px) { .m-cell { min-height: 88px; padding: 6px; } .m-pill { min-width: 20px; height: 20px; font-size: 12px; } }
+.roster-tools .chip-toggle { margin-left: auto; }
