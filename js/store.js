@@ -558,6 +558,26 @@ export function decideEntry(id, approve, note) {
   notify(e.userId, `Je uren van ${fmtLong(e.date)} zijn ${approve ? 'goedgekeurd' : 'afgewezen'}.${suffix(note)}`, '#/uren');
   commit();
 }
+/** Gewerkte uren (ingevoerde en goedgekeurde uren) van één persoon in een periode, met het gepland aantal uren ter vergelijking. */
+export function hoursSummary(userId, from, to) {
+  const t = today();
+  const r = { worked: 0, pending: 0, planned: 0, days: 0, missing: 0 };
+  for (const e of db.entries) {
+    if (e.userId !== userId || e.date < from || e.date > to) continue;
+    const n = netMinutes(e.start, e.end, e.brk);
+    if (e.status === ST.OK) { r.worked += n; r.days++; } else if (e.status === ST.WACHT) r.pending += n;
+  }
+  const seen = new Set();
+  for (const s of db.shifts) {
+    if (s.userId !== userId || s.date < from || s.date > to || !WORK_TYPES.includes(s.type) || s.allDay || seen.has(s.date)) continue;
+    seen.add(s.date);
+    r.planned += scheduleFor(userId, s.date)?.net || 0;
+    if (s.date < t && !entryFor(userId, s.date)) r.missing++; // dienst geweest, nog geen uren ingevoerd
+  }
+  return r;
+}
+/** Ingevoerde uren van één persoon in een periode, op datum. */
+export const entriesOf = (userId, from, to) => db.entries.filter((e) => e.userId === userId && e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date));
 export const settings = () => db.settings;
 export function setAutoApprove(on) { db.settings.autoApproveHours = !!on; commit(); }
 

@@ -16,7 +16,8 @@ export const TABLES = [
   { key: 'skips', table: 'recurring_skips', feature: 'recurring', cols: { id: P('id'), recurringId: P('recurring_id'), date: P('date') } },
   { key: 'unavailability', table: 'unavailability', cols: { id: P('id'), userId: P('user_id'), personName: P('person_name'), dates: P('dates'), allDay: P('all_day'), start: TM('start_time'), end: TM('end_time'), reason: P('reason'), status: P('status'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'swaps', table: 'swap_requests', cols: { id: P('id'), shiftId: P('shift_id'), fromUser: P('from_user'), toUser: P('to_user'), swapShiftId: P('swap_shift_id'), note: P('note'), status: P('status'), createdAt: TS('created_at'), acceptedAt: TS('accepted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
-  { key: 'entries', table: 'time_entries', since: 'date', cols: { id: P('id'), userId: P('user_id'), date: P('date'), start: TM('start_time'), end: TM('end_time'), brk: P('break_min'), status: P('status'), auto: P('auto_approved'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
+  { key: 'entries', table: 'time_entries', since: 'date', sinceDays: 400, // gewerkte uren: ruim een jaar terug, voor het maandoverzicht van de manager
+     cols: { id: P('id'), userId: P('user_id'), date: P('date'), start: TM('start_time'), end: TM('end_time'), brk: P('break_min'), status: P('status'), auto: P('auto_approved'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'notifications', table: 'notifications', newest: 200, cols: { id: P('id'), userId: P('user_id'), text: P('text'), link: P('link'), createdAt: TS('created_at'), read: P('read') } },
 ];
 const PROFILE_COLS = { id: P('id'), name: P('name'), email: P('email'), role: P('role'), dept: P('dept'), status: P('status'), requestedAt: TS('requested_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') };
@@ -124,12 +125,12 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
     /** Haalt alle tabellen op (met RLS ziet iedereen alleen wat mag) en geeft een db-object zoals store.js het gebruikt. */
     async loadAll(userId) {
       await ensureCaps();
-      const since = addDays(today(), -HISTORY_DAYS);
+      const sinceFor = (t) => addDays(today(), -(t.sinceDays || HISTORY_DAYS));
       const profiles = await fetchAll('profiles', (q) => q.order('id'));
       const out = { settings: { autoApproveHours: true }, users: profiles.map((r) => fromRow(PROFILE_COLS, r)) };
       const tables = activeTables();
       const results = await Promise.all(tables.map((t) => fetchAll(t.table, (q) => {
-        if (t.since) q = q.gte(t.since, since);
+        if (t.since) q = q.gte(t.since, sinceFor(t));
         if (t.key === 'notifications') q = q.eq('user_id', userId);
         return q.order('id');
       })));
