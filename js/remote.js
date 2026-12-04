@@ -11,8 +11,8 @@ const HISTORY_DAYS = 120;
 const P = (c) => [c, 'plain'], TM = (c) => [c, 'time'], TS = (c) => [c, 'ts'];
 // Volgorde = volgorde van schrijven (ouders eerst); verwijderen gaat in omgekeerde volgorde.
 export const TABLES = [
-  { key: 'recurring', table: 'recurring_shifts', feature: 'recurring', cols: { id: P('id'), weekday: P('weekday'), type: P('type'), userId: P('user_id'), personName: P('person_name'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note'), startsOn: P('starts_on'), endsOn: P('ends_on'), active: P('active') } },
-  { key: 'shifts', table: 'shifts', since: 'date', cols: { id: P('id'), date: P('date'), type: P('type'), userId: P('user_id'), personName: P('person_name'), recurringId: P('recurring_id'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note') } },
+  { key: 'recurring', table: 'recurring_shifts', feature: 'recurring', cols: { id: P('id'), weekday: P('weekday'), type: P('type'), userId: P('user_id'), personName: P('person_name'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note'), brk: P('break_min'), startsOn: P('starts_on'), endsOn: P('ends_on'), active: P('active') } },
+  { key: 'shifts', table: 'shifts', since: 'date', cols: { id: P('id'), date: P('date'), type: P('type'), userId: P('user_id'), personName: P('person_name'), recurringId: P('recurring_id'), start: TM('start_time'), end: TM('end_time'), untilClose: P('until_close'), allDay: P('all_day'), description: P('description'), note: P('note'), brk: P('break_min') } },
   { key: 'skips', table: 'recurring_skips', feature: 'recurring', cols: { id: P('id'), recurringId: P('recurring_id'), date: P('date') } },
   { key: 'unavailability', table: 'unavailability', cols: { id: P('id'), userId: P('user_id'), personName: P('person_name'), dates: P('dates'), allDay: P('all_day'), start: TM('start_time'), end: TM('end_time'), reason: P('reason'), status: P('status'), submittedAt: TS('submitted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
   { key: 'swaps', table: 'swap_requests', cols: { id: P('id'), shiftId: P('shift_id'), fromUser: P('from_user'), toUser: P('to_user'), swapShiftId: P('swap_shift_id'), note: P('note'), status: P('status'), createdAt: TS('created_at'), acceptedAt: TS('accepted_at'), decidedAt: TS('decided_at'), decidedBy: P('decided_by'), managerNote: P('manager_note') } },
@@ -40,7 +40,7 @@ export function fromRow(cols, row) {
 }
 
 /** Kolommen die per database-migratie erbij zijn gekomen: ontbreekt de migratie, dan laten we ze weg i.p.v. te falen. */
-const FEATURE_COLUMNS = { names: ['person_name'], recurring: ['recurring_id'] };
+const FEATURE_COLUMNS = { names: ['person_name'], recurring: ['recurring_id'], breaks: ['break_min'] };
 const MISSING = /does not exist|could not find|schema cache/i;
 
 function loadScript(src) {
@@ -96,8 +96,8 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
   async function ensureCaps() {
     if (caps) return caps;
     const miss = (r) => !!r.error && MISSING.test(r.error.message || '');
-    const [rec, nm] = await Promise.all([client.from('recurring_shifts').select('id').limit(1), client.from('shifts').select('person_name').limit(1)]);
-    caps = { recurring: !miss(rec), names: !miss(nm) };
+    const [rec, nm, br] = await Promise.all([client.from('recurring_shifts').select('id').limit(1), client.from('shifts').select('person_name').limit(1), client.from('shifts').select('break_min').limit(1)]);
+    caps = { recurring: !miss(rec), names: !miss(nm), breaks: !miss(br) };
     return caps;
   }
   const activeTables = () => TABLES.filter((t) => !t.feature || caps[t.feature]);
@@ -284,6 +284,8 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
     },
     /** Ondersteunt de database al vaste diensten (migratie 004)? */
     supportsRecurring() { return !!caps?.recurring; },
+    /** Kent de database al pauzes bij diensten en vaste diensten (migratie 008)? */
+    supportsBreaks() { return !!caps?.breaks; },
     /** Laat de database de diensten van de vaste diensten aanmaken (komende 12 weken). Geeft het aantal nieuwe diensten. */
     async materialize() {
       await ensureCaps();

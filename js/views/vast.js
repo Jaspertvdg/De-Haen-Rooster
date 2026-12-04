@@ -1,8 +1,8 @@
 // Vaste diensten (alleen bedrijfsmanager): overzicht van wekelijks herhaalde diensten, met stoppen
 import * as store from '../store.js';
-import { esc, DAGEN, fmtDM, shiftTime, noEnd } from '../util.js';
-import { TYPES, DEPTS } from '../constants.js';
-import { toast, empty, confirmDialog, openModal } from '../ui.js';
+import { esc, DAGEN, fmtDM, shiftTime, noEnd, span } from '../util.js';
+import { TYPES, DEPTS, WORK_TYPES } from '../constants.js';
+import { toast, empty, confirmDialog, openModal, field } from '../ui.js';
 
 const ORDER = [1, 2, 3, 4, 5, 6, 7];
 const WEEKDAYS = ['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'];
@@ -15,10 +15,11 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ layout }))
 function card(r) {
   const t = TYPES[r.type];
   const title = r.type === 'agenda' ? `${r.allDay ? 'Hele dag' : shiftTime(r)} – ${esc(r.description)}` : `${shiftTime(r)} ${esc(store.displayName(r))}`;
-  const sub = [t.label, `sinds ${fmtDM(r.startsOn)}`, r.note ? esc(r.note) : '', noEnd(r) ? '<span class="missing">eindtijd nog invullen</span>' : ''].filter(Boolean).join(' · ');
+  const sub = [t.label, r.brk ? `pauze ${r.brk} min` : '', `sinds ${fmtDM(r.startsOn)}`, r.note ? esc(r.note) : '', noEnd(r) ? '<span class="missing">eindtijd nog invullen</span>' : ''].filter(Boolean).join(' · ');
   return `<article class="card vast-card" style="--c:${t.color}">
     <span class="vast-main"><strong>${title}</strong><small>${sub}</small></span>
-    <button class="btn btn-danger-outline btn-sm" data-action="vast-stop" data-id="${esc(r.id)}">Stoppen</button>
+    <span class="vast-btns"><button class="btn btn-secondary btn-sm" data-action="vast-edit" data-id="${esc(r.id)}">Wijzigen</button>
+    <button class="btn btn-danger-outline btn-sm" data-action="vast-stop" data-id="${esc(r.id)}">Stoppen</button></span>
   </article>`;
 }
 
@@ -63,6 +64,7 @@ function openOne(id) {
   const rows = [
     ['Dag', store.recurringLabel(r.weekday)],
     ['Tijd', r.allDay ? 'Hele dag' : shiftTime(r)],
+    r.brk ? ['Pauze', `${r.brk} min`] : null,
     r.type === 'agenda' ? ['Omschrijving', esc(r.description)] : ['Medewerker', esc(store.displayName(r))],
     ['Afdeling', t.label],
     ['Sinds', fmtDM(r.startsOn)],
@@ -71,9 +73,12 @@ function openOne(id) {
   ].filter(Boolean);
   const m = openModal({ title: 'Vaste dienst', variant: 'sheet', cancel: 'Sluit', body: `<div class="detail" style="--c:${t.color}">
       <dl class="detail-list">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-      <p class="muted small">Wijzigen of één dag schrappen doe je bij de dienst in het rooster.</p>
-      <div class="detail-actions"><button class="btn btn-danger-outline btn-block" data-do="stop">Vaste dienst stoppen</button></div></div>` });
-  m.el.addEventListener('click', (e) => { if (e.target.closest('[data-do=stop]')) { m.close(); setTimeout(() => stop(id), 150); } });
+      <p class="muted small">Een enkele dag wijzigen of schrappen doe je bij de dienst in het rooster.</p>
+      <div class="detail-actions"><button class="btn btn-primary btn-block" data-do="edit">Wijzigen</button><button class="btn btn-danger-outline btn-block" data-do="stop">Vaste dienst stoppen</button></div></div>` });
+  m.el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-do=stop]')) { m.close(); setTimeout(() => stop(id), 150); }
+    if (e.target.closest('[data-do=edit]')) { m.close(); setTimeout(() => openEdit(id), 150); }
+  });
 }
 async function stop(id) {
   const r = store.recurringOf(id);
@@ -82,13 +87,83 @@ async function stop(id) {
   if (ok) { store.stopRecurring(r.id); toast('Vaste dienst gestopt', 'ok'); }
 }
 
+/** Een vaste dienst wijzigen: geldt voor alle komende diensten uit de reeks (van vandaag af). */
+function openEdit(id) {
+  const r = store.recurringOf(id);
+  if (!r) return;
+  const st = { weekday: r.weekday, type: r.type, userId: r.userId || '', personName: r.personName || '', start: r.start || '17:00', end: r.end || '', untilClose: !!r.untilClose, allDay: !!r.allDay, description: r.description || '', note: r.note || '', brk: r.brk || 0 };
+  const types = ['bediening', 'keuken', 'spoelkeuken', 'improductief', 'agenda'];
+  const empOptions = () => {
+    const open = st.personName ? `<option value="name:${esc(st.personName)}" selected>${esc(st.personName)} (nog geen account)</option>` : '';
+    const groups = [...Object.entries(DEPTS), [null, 'Management']];
+    return `<option value="">Kies een medewerker…</option>${open}` + groups.map(([d, label]) => {
+      const list = store.users().filter((u) => (u.dept || null) === d);
+      return list.length ? `<optgroup label="${label}">${list.map((u) => `<option value="${u.id}"${u.id === st.userId ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+  };
+  const m = openModal({
+    title: 'Vaste dienst wijzigen',
+    confirm: { label: 'Bewaar', onClick: () => { save(); return false; } },
+    body: `<div class="sf" id="vf">
+      <p class="muted small" style="margin-bottom:12px">De wijziging geldt voor alle komende diensten van deze vaste dienst, vanaf vandaag. Wat al geweest is blijft zoals het was.</p>
+      <div class="row2">
+        ${field('Afdeling', `<select id="vf-type">${types.map((k) => `<option value="${k}"${st.type === k ? ' selected' : ''}>${TYPES[k].label}</option>`).join('')}</select>`, { id: 'vf-type' })}
+        ${field('Dag', `<select id="vf-day">${ORDER.map((d) => `<option value="${d}"${st.weekday === d ? ' selected' : ''}>${DAGEN[d % 7]}</option>`).join('')}</select>`, { id: 'vf-day' })}
+      </div>
+      <div id="vf-user">${field('Medewerker', `<select id="vf-emp">${empOptions()}</select>`, { id: 'vf-emp' })}</div>
+      <div id="vf-desc">${field('Omschrijving', `<input type="text" id="vf-descr" maxlength="120" value="${esc(st.description)}">`, { id: 'vf-descr' })}</div>
+      <label class="switch-row" id="vf-allday-row"><span>Hele dag</span><input type="checkbox" id="vf-allday" class="switch" ${st.allDay ? 'checked' : ''}></label>
+      <div id="vf-times">
+        <div class="row2">
+          ${field('Begintijd', `<input type="time" id="vf-start" step="300" value="${st.start}">`, { id: 'vf-start' })}
+          <div id="vf-endwrap"${st.untilClose ? ' hidden' : ''}>${field('Eindtijd', `<input type="time" id="vf-end" step="300" value="${st.end}">`, { id: 'vf-end' })}</div>
+        </div>
+        <label class="switch-row"><span>Tot sluit <small class="muted">(eindtijd nog niet bekend)</small></span><input type="checkbox" id="vf-close" class="switch" ${st.untilClose ? 'checked' : ''}></label>
+      </div>
+      ${store.breaksSupported() ? `<div id="vf-brkwrap">${field('Pauze (onbetaald)', `<div class="suffix"><input type="number" id="vf-brk" min="0" max="480" step="5" inputmode="numeric" value="${st.brk || 0}"><span>min</span></div>`, { id: 'vf-brk', hint: 'De medewerker krijgt de pauze voorgevuld bij het invoeren van uren en het geplande aantal uren gaat erop af.' })}</div>` : ''}
+      ${field('Notitie (optioneel)', `<textarea id="vf-note" rows="2" maxlength="300">${esc(st.note)}</textarea>`, { id: 'vf-note' })}
+      <div id="vf-error" class="form-error" role="alert"></div>
+    </div>`,
+  });
+  const $ = m.$;
+  const sync = () => {
+    const agenda = $('#vf-type').value === 'agenda', work = WORK_TYPES.includes($('#vf-type').value), all = agenda && $('#vf-allday').checked;
+    $('#vf-user').hidden = agenda; $('#vf-desc').hidden = !agenda; $('#vf-allday-row').hidden = !agenda; $('#vf-times').hidden = all;
+    $('#vf-endwrap').hidden = $('#vf-close').checked;
+    const b = $('#vf-brkwrap'); if (b) b.hidden = !work || all;
+  };
+  m.el.addEventListener('change', sync);
+  sync();
+  function save() {
+    const err = (t) => { $('#vf-error').textContent = t; };
+    const type = $('#vf-type').value, agenda = type === 'agenda';
+    const all = agenda && $('#vf-allday').checked, close = $('#vf-close').checked;
+    const start = $('#vf-start').value, end = $('#vf-end').value, brk = Number($('#vf-brk')?.value) || 0;
+    const empV = $('#vf-emp').value;
+    if (agenda && !$('#vf-descr').value.trim()) return err('Vul een omschrijving in.');
+    if (!agenda && !empV) return err('Kies een medewerker.');
+    if (!all) {
+      if (!start || (!end && !close)) return err(close ? 'Vul een begintijd in.' : 'Vul een begin- en eindtijd in.');
+      if (!close && start === end) return err('Begin- en eindtijd mogen niet gelijk zijn.');
+    }
+    if (brk < 0 || brk > 480) return err('De pauze moet tussen 0 en 480 minuten zijn.');
+    if (WORK_TYPES.includes(type) && !close && !all && end && brk >= span(start, end)) return err('De pauze is langer dan de dienst.');
+    store.updateRecurring(id, {
+      weekday: $('#vf-day').value, type, userId: empV.startsWith('name:') ? '' : empV, personName: empV.startsWith('name:') ? empV.slice(5) : '',
+      start, end, untilClose: close, allDay: all, description: $('#vf-descr').value, note: $('#vf-note').value, brk,
+    });
+    toast('Vaste dienst gewijzigd', 'ok');
+    m.close(true);
+  }
+}
+
 export default {
   id: 'vast',
   title: 'Vaste diensten',
   actions: () => '',
   render() {
     const list = store.recurringList();
-    const info = `<section class="card vast-info">Een vaste dienst komt elke week terug. De diensten voor de komende 12 weken worden automatisch aangemaakt. Maak een vaste dienst via <strong>Rooster → +</strong> en zet <strong>Vaste dienst</strong> aan; wijzigen of één dag schrappen doe je in het rooster zelf.</section>`;
+    const info = `<section class="card vast-info">Een vaste dienst komt elke week terug. De diensten voor de komende 12 weken worden automatisch aangemaakt. Maak een vaste dienst via <strong>Rooster → +</strong> en zet <strong>Vaste dienst</strong> aan. Tik hieronder op <strong>Wijzigen</strong> om een vaste dienst aan te passen (ook de pauze); een enkele dag wijzigen of schrappen doe je in het rooster zelf.</section>`;
     if (!list.length) return `${info}${empty('Er zijn nog geen vaste diensten.')}`;
     const seg = `<div class="roster-tools"><div class="seg seg-sm" role="tablist" aria-label="Indeling">${[['verticaal', 'Verticaal'], ['horizontaal', 'Horizontaal']].map(([k, v]) =>
       `<button type="button" role="tab" aria-selected="${layout === k}" class="${layout === k ? 'active' : ''}" data-action="vast-layout" data-layout="${k}">${v}</button>`).join('')}</div></div>`;
@@ -99,6 +174,7 @@ export default {
   handlers: {
     'vast-layout': (el) => { layout = el.dataset.layout; save(); },
     'vast-open': (el) => openOne(el.dataset.id),
+    'vast-edit': (el) => openEdit(el.dataset.id),
     'vast-stop': (el) => stop(el.dataset.id),
   },
 };

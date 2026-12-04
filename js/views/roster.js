@@ -102,7 +102,7 @@ function monthView(me) {
 
 // ---------- Tabel: medewerkers onder elkaar, dagen naast elkaar (week horizontaal, maand per medewerker) ----------
 const LIGHT = new Set(['agenda', 'bediening', 'beschikbaar', 'spoelkeuken']); // donkere tekst op lichte kleuren
-const workMinutes = (e) => (WORK_TYPES.includes(e.type) && !e.allDay && !e.untilClose && e.end ? span(e.start, e.end) : 0);
+const workMinutes = (e) => (WORK_TYPES.includes(e.type) && !e.allDay && !e.untilClose && e.end ? Math.max(0, span(e.start, e.end) - (e.brk || 0)) : 0);
 
 function matrixView(me, from, to, wide) {
   const manager = store.isManager(me);

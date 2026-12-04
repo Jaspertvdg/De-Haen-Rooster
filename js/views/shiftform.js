@@ -1,6 +1,6 @@
 // Nieuwe dienst / dienst wijzigen (alleen bedrijfsmanager)
 import * as store from '../store.js';
-import { esc, fmtLong, fmtDM, shiftTime } from '../util.js';
+import { esc, fmtLong, fmtDM, shiftTime, span } from '../util.js';
 import { TYPES, TYPE_ORDER, WORK_TYPES, HINT_TEXT, DEPTS } from '../constants.js';
 import { openModal, confirmDialog, choiceDialog, toast, field, alertBox, icon } from '../ui.js';
 
@@ -9,7 +9,7 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
   const st = {
     date: editing?.date || date, type: editing?.type || null, userId: editing?.userId || userId || '', personName: editing?.personName || personName || '',
     start: editing?.start || '17:00', end: editing ? editing.end || '' : '22:00', // bij een bestaande dienst zonder eindtijd blijft het veld leeg
-    note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false, recurring: !!editing?.recurringId,
+    note: editing?.note || '', allDay: editing ? editing.allDay : true, description: editing?.description || '', untilClose: editing?.untilClose || false, recurring: !!editing?.recurringId, brk: editing?.brk || 0,
   };
 
   const typeRow = (k, selected) => `<button type="button" class="type-row${selected ? ' sel' : ''}" style="--c:${TYPES[k].color}" data-type="${k}" aria-pressed="${selected}">
@@ -56,6 +56,8 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
         <div id="sf-endwrap"${st.untilClose ? ' hidden' : ''}>${field('Eindtijd', `<input type="time" id="sf-end" step="300" value="${st.end}">`, { id: 'sf-end' })}</div>
       </div>
       <label class="switch-row"><span>Tot sluit <small class="muted">(eindtijd nog niet bekend)</small></span><input type="checkbox" id="sf-close" class="switch" ${st.untilClose ? 'checked' : ''}></label>`;
+    // Pauze bij vaste diensten (de medewerker krijgt hem voorgevuld bij het invoeren van uren)
+    const brkField = store.breaksSupported() && WORK_TYPES.includes(st.type) ? `<div id="sf-brkwrap"${st.recurring ? '' : ' hidden'}>${field('Pauze (onbetaald)', `<div class="suffix"><input type="number" id="sf-brk" min="0" max="480" step="5" inputmode="numeric" value="${st.brk || 0}"><span>min</span></div>`, { id: 'sf-brk' })}</div>` : '';
     const vast = store.recurringSupported() ? `<label class="switch-row"><span>Vaste dienst <small class="muted" id="sf-rec-label">(${store.recurringLabel(store.isoWeekday(st.date))} herhalen)</small></span><input type="checkbox" id="sf-recurring" class="switch" ${st.recurring ? 'checked' : ''}></label>` : '';
     const allDay = `<label class="switch-row"><span>Hele dag</span><input type="checkbox" id="sf-allday" class="switch" ${st.allDay ? 'checked' : ''}></label>`;
     box.innerHTML = `
@@ -65,6 +67,7 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
       <div id="sf-times"${st.allDay && (agenda || st.type === 'beschikbaar' || st.type === 'onbeschikbaar') ? ' hidden' : ''}>${times}</div>
       ${field('Notitie (optioneel)', `<textarea id="sf-note" rows="2" maxlength="300" placeholder="Bijv. sleutel ophalen bij Michel">${esc(st.note)}</textarea>`, { id: 'sf-note' })}
       ${vast}
+      ${brkField}
       <div id="sf-warn" aria-live="polite"></div>
       <div id="sf-error" class="form-error" role="alert"></div>
       ${editing ? `<button type="button" class="btn btn-danger-outline btn-block" id="sf-delete">Dienst verwijderen</button>` : ''}`;
@@ -82,6 +85,7 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
     if (g('#sf-end')) st.end = g('#sf-end').value;
     if (g('#sf-close')) st.untilClose = g('#sf-close').checked;
     if (g('#sf-recurring')) st.recurring = g('#sf-recurring').checked;
+    if (g('#sf-brk')) st.brk = g('#sf-brk').value;
     if (g('#sf-note')) st.note = g('#sf-note').value;
     if (g('#sf-desc')) st.description = g('#sf-desc').value;
     if (g('#sf-allday')) st.allDay = g('#sf-allday').checked;
@@ -128,6 +132,8 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
       }
     } else if (e.target.id === 'sf-allday') {
       read(); $('#sf-times').hidden = st.allDay; updateWarn();
+    } else if (e.target.id === 'sf-recurring') {
+      read(); const w = $('#sf-brkwrap'); if (w) w.hidden = !st.recurring; updateWarn();
     } else if (e.target.id === 'sf-close') {
       read(); $('#sf-endwrap').hidden = st.untilClose; updateWarn();
     } else { read(); updateWarn(); }
@@ -151,6 +157,11 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
       const ok = await confirmDialog({ title: 'Let op', message: `${w.join(' ')} Toch opslaan?`, confirm: 'Toch opslaan' });
       if (!ok) return;
     }
+    if (store.breaksSupported() && WORK_TYPES.includes(st.type) && st.recurring) {
+      const brk = Number(st.brk) || 0;
+      if (brk < 0 || brk > 480) return showError('De pauze moet tussen 0 en 480 minuten zijn.');
+      if (!st.allDay && !st.untilClose && st.start && st.end && brk >= span(st.start, st.end)) return showError('De pauze is langer dan de dienst.');
+    }
     let scope = 'one';
     if (editing?.recurringId && st.recurring) {
       scope = await choiceDialog({ title: 'Vaste dienst wijzigen', message: `Dit is een vaste dienst (${store.recurringLabel(store.isoWeekday(editing.date))}). Wat wil je wijzigen?`,
@@ -161,7 +172,7 @@ export function openShiftForm({ date, shiftId = null, userId = '', personName = 
       const ok = await confirmDialog({ title: 'Niet meer vast?', message: 'Deze dienst blijft staan, maar de vaste dienst stopt: de volgende weken worden verwijderd.', confirm: 'Stoppen met herhalen' });
       if (!ok) return;
     }
-    store.saveShift({ scope, recurring: st.recurring, id: editing?.id, date: st.date, type: st.type, userId: st.userId, personName: st.personName, start: st.start, end: st.end, untilClose: st.untilClose, note: st.note, allDay: st.allDay, description: st.description });
+    store.saveShift({ scope, recurring: st.recurring, id: editing?.id, date: st.date, type: st.type, userId: st.userId, personName: st.personName, start: st.start, end: st.end, untilClose: st.untilClose, brk: st.brk, note: st.note, allDay: st.allDay, description: st.description });
     toast(editing ? 'Dienst gewijzigd' : `Dienst toegevoegd op ${fmtDM(st.date)}`, 'ok');
     m.close(true);
   }

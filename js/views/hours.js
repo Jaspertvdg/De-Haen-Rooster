@@ -85,13 +85,13 @@ export function openEntryForm(date) {
   if (date > today()) { toast('Je kunt geen uren invoeren voor een dag in de toekomst.', 'error'); return; }
   const sched = store.scheduleFor(me.id, date);
   const existing = store.entryFor(me.id, date);
-  const init = existing || (sched ? { start: sched.start, end: sched.end ?? '', brk: 0 } : { start: '', end: '', brk: 0 });
+  const init = existing || (sched ? { start: sched.start, end: sched.end ?? '', brk: sched.brk || 0 } : { start: '', end: '', brk: 0 });
   const m = openModal({
     title: 'Uren invoeren',
     confirm: { label: 'Bewaar', onClick: () => { save(); return false; } },
     body: `<div class="sf">
       <div class="date-static">${fmtLong(date)}</div>
-      ${sched ? (sched.untilClose ? `<p class="muted small">Rooster: ${sched.start} - ${sched.noEnd ? '?' : 'sluit'}. Vul zelf je eindtijd in; de bedrijfsmanager keurt die goed.</p>` : `<p class="muted small">Rooster: ${fmtRange(sched.start, sched.end)}. De geroosterde tijden zijn alvast ingevuld.</p>`) : '<p class="muted small">Op deze dag sta je niet ingeroosterd.</p>'}
+      ${sched ? (sched.untilClose ? `<p class="muted small">Rooster: ${sched.start} - ${sched.noEnd ? '?' : 'sluit'}. Vul zelf je eindtijd in; de bedrijfsmanager keurt die goed.</p>` : `<p class="muted small">Rooster: ${fmtRange(sched.start, sched.end)}${sched.brk ? ` · pauze ${sched.brk} min` : ''}. De geroosterde tijden zijn alvast ingevuld.</p>`) : '<p class="muted small">Op deze dag sta je niet ingeroosterd.</p>'}
       ${existing?.status === ST.NEE ? alertBox(`Afgewezen${existing.managerNote ? `: ${esc(existing.managerNote)}` : ''}. Pas de uren aan en verstuur opnieuw.`, 'warn') : ''}
       <div class="row2">
         ${field('Begintijd', `<input type="time" id="he-start" step="300" value="${init.start}">`, { id: 'he-start' })}

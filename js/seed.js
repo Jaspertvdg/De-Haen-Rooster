@@ -2,7 +2,7 @@
 import { uid, today, addDays, parse, toMin, fromMin, fmtLong, span } from './util.js';
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 
-export const SEED_VERSION = 7;
+export const SEED_VERSION = 8;
 const PASSWORD = 'dehaen';
 const MIN = 60000;
 
@@ -64,9 +64,10 @@ export function seed() {
     const mine = shifts.filter((s) => s.userId === byName(name).id && s.type === type && parse(s.date).getDay() === weekday % 7).sort((a, b) => a.date.localeCompare(b.date));
     if (!mine.length) return;
     const f = mine[0];
-    const r = { id: uid(), weekday, type: f.type, userId: f.userId, personName: null, start: f.start, end: f.end, untilClose: f.untilClose, allDay: false, description: '', note: '', startsOn: f.date, endsOn: null, active: true };
+    const brk = name === 'Lucas' ? 30 : 0; // voorbeeld: vaste dienst met pauze
+    const r = { id: uid(), weekday, type: f.type, userId: f.userId, personName: null, start: f.start, end: f.end, untilClose: f.untilClose, allDay: false, description: '', note: '', brk, startsOn: f.date, endsOn: null, active: true };
     recurring.push(r);
-    mine.forEach((s) => { s.recurringId = r.id; });
+    mine.forEach((s) => { s.recurringId = r.id; s.brk = brk; });
   };
   makeRecurring('Nils', 1, 'improductief');
   makeRecurring('Lucas', 3, 'bediening');

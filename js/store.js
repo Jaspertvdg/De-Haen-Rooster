@@ -115,7 +115,8 @@ export const users = () => db.users.filter(isActive).sort((a, b) => a.name.local
 export const employees = () => users().filter((u) => u.role === 'medewerker');
 export const user = (id) => db.users.find((u) => u.id === id);
 export const userName = (id) => user(id)?.name ?? 'Onbekend';
-const firstName = (n) => String(n || '').trim().split(/\s+/)[0].toLowerCase();
+// Voornamen vergelijken zonder hoofdletters en accenten: "Bjorn" en "Björn" zijn dezelfde voornaam.
+const firstName = (n) => String(n || '').trim().split(/\s+/)[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Sleutel van de persoon bij een regel: het account, of de voornaam zolang er nog geen account is. */
 export const personKey = (e) => e.userId || (e.personName ? `n:${firstName(e.personName)}` : null);
 /** Naam bij een dienst: het account, of de voornaam uit het rooster zolang er nog geen account is gekoppeld. */
@@ -314,6 +315,7 @@ export function saveShift(data) {
     personName: data.type === 'agenda' || data.userId ? null : data.personName || null,
     start: data.allDay ? '' : data.start, end: data.allDay || data.untilClose ? '' : data.end, untilClose: !!data.untilClose && !data.allDay,
     allDay: !!data.allDay, note: (data.note || '').trim(), description: (data.description || '').trim(),
+    brk: WORK_TYPES.includes(data.type) && !data.allDay ? Math.max(0, Math.round(Number(data.brk) || 0)) : 0, // pauze (min), alleen bij werkdiensten
   });
   if (isNew) db.shifts.push(s);
 
@@ -388,6 +390,7 @@ const HORIZON_WEEKS = 12;
 /** Maandag = 1 ... zondag = 7 */
 export const isoWeekday = (date) => ((parse(date).getDay() + 6) % 7) + 1;
 export const recurringSupported = () => !REMOTE || !!remote?.supportsRecurring();
+export const breaksSupported = () => !REMOTE || !!remote?.supportsBreaks();
 export const recurringOf = (id) => db.recurring.find((r) => r.id === id);
 /** "elke woensdag" */
 export const recurringLabel = (weekday) => `elke ${DAGEN[weekday % 7].toLowerCase()}`;
@@ -398,7 +401,7 @@ function syncRecurring() {
   if (!REMOTE) return;
   remote.materialize().then((n) => { if (n) refresh(); }).catch(() => {});
 }
-const FIELDS = ['type', 'userId', 'personName', 'start', 'end', 'untilClose', 'allDay', 'description', 'note'];
+const FIELDS = ['type', 'userId', 'personName', 'start', 'end', 'untilClose', 'allDay', 'description', 'note', 'brk'];
 const pick = (o) => Object.fromEntries(FIELDS.map((k) => [k, o[k]]));
 /** Maakt de diensten van alle actieve vaste diensten aan voor vandaag t/m 12 weken vooruit (alleen demo-modus). */
 export function materializeRecurring(weeks = HORIZON_WEEKS) {
@@ -426,6 +429,35 @@ function removeShifts(pred) {
 function endSeries(r, date) {
   r.endsOn = addDays(date, -1);
   if (r.endsOn < r.startsOn) r.active = false;
+}
+/**
+ * Een vaste dienst wijzigen (manager). De wijziging geldt voor alle diensten uit de reeks van vandaag af; wat al geweest is
+ * blijft zoals het was. Verplaats je de reeks naar een andere weekdag, dan worden de komende diensten opnieuw aangemaakt.
+ */
+export function updateRecurring(id, data) {
+  const r = recurringOf(id);
+  if (!r) return false;
+  const before = { ...r };
+  const agenda = data.type === 'agenda';
+  Object.assign(r, {
+    weekday: Number(data.weekday), type: data.type,
+    userId: agenda ? null : data.userId || null, personName: agenda || data.userId ? null : data.personName || null,
+    start: data.allDay ? '' : data.start, end: data.allDay || data.untilClose ? '' : data.end, untilClose: !!data.untilClose && !data.allDay,
+    allDay: !!data.allDay, description: (data.description || '').trim(), note: (data.note || '').trim(),
+    brk: WORK_TYPES.includes(data.type) && !data.allDay ? Math.max(0, Math.round(Number(data.brk) || 0)) : 0,
+  });
+  const t = today();
+  if (r.weekday !== before.weekday) {
+    removeShifts((s) => s.recurringId === id && s.date >= t);
+    db.skips = db.skips.filter((k) => !(k.recurringId === id && k.date >= t));
+    afterRecurringChange();
+  } else {
+    for (const s of db.shifts) if (s.recurringId === id && s.date >= t) Object.assign(s, pick(r));
+  }
+  if (before.userId && before.userId !== r.userId) notify(before.userId, `Je vaste dienst (${recurringLabel(before.weekday)}, ${shiftTime(before)}) is gestopt.`, '#/diensten');
+  if (r.userId) notify(r.userId, `Je vaste dienst is gewijzigd: ${recurringLabel(r.weekday)}, ${shiftTime(r)}${r.brk ? `, pauze ${r.brk} min` : ''}.`, '#/diensten');
+  commit();
+  return true;
 }
 /** Stopt een vaste dienst: de diensten van vandaag en later verdwijnen, het verleden blijft staan. */
 export function stopRecurring(id) {
@@ -580,7 +612,8 @@ export function scheduleFor(userId, date) {
   const missing = sh.some(noEnd);
   const open = missing || sh.some((s) => s.untilClose);
   const last = Math.max(...sh.map((s) => toMin(s.start) + span(s.start, endOf(s))));
-  return { start: sh[0].start, end: open ? null : fromMin(last), untilClose: open, noEnd: missing, net: open ? 0 : last - first, shifts: sh };
+  const brk = sh.reduce((a, s) => a + (s.brk || 0), 0);
+  return { start: sh[0].start, end: open ? null : fromMin(last), untilClose: open, noEnd: missing, brk, net: open ? 0 : Math.max(0, last - first - brk), shifts: sh };
 }
 /**
  * Uren invoeren. Gelijk aan het rooster (begin- en eindtijd) → automatisch goedgekeurd (als de manager dat toestaat);
