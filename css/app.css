@@ -1,4 +1,4 @@
-/* Rooster De Haen (beta) – De Haen-rood en -grijs uit het logo, rustige warme ondergrond, ruime ronde vormen. Geen verlopen, geen gloed. */
+/* Rooster De Haen – De Haen-rood en -grijs uit het logo, rustige warme ondergrond, ruime ronde vormen. Geen verlopen, geen gloed. */
 :root {
   --red: #E30613;
   --red-dark: #B8050F;
@@ -553,5 +553,5 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--ink)
 .vast-btns { display: flex; flex-direction: column; gap: 6px; }
 @media (min-width: 640px) { .vast-btns { flex-direction: row; } }
 
-/* ---------- Bèta-label ---------- */
-.login h1::after, .drawer-user strong::after { content: "bèta"; display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
+/* ---------- Bèta-label (alleen in de bèta) ---------- */
+.is-beta .login h1::after, .is-beta .drawer-user strong::after { content: "bèta"; display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
