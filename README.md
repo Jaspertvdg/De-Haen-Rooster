@@ -122,3 +122,12 @@ assets/                     logo + app-iconen
 - **Ruilen**: Aangeboden → Geaccepteerd door collega → Goedgekeurd/Afgewezen. Het rooster wordt pas bij goedkeuring door de manager aangepast.
 - **Waarschuwing**: een manager die iemand inroostert op een (goedgekeurde) onbeschikbare dag of tijd krijgt een waarschuwing en kan bewust doorgaan.
 - De hint "Je kan het rooster tot maximaal 2 uur" staat onder elk type in "Nieuwe dienst"; de regel wordt (nog) niet afgedwongen, omdat niet vaststaat wat er precies mee bedoeld wordt.
+
+## Bèta-omgeving
+
+- Branch `main` is de live app; branch `beta` wordt gepubliceerd op `<link van de app>/beta/` (zie `.github/workflows/pages.yml`).
+  Eenmalig instellen: GitHub → Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+- De bèta draait altijd met demodata in de eigen browser (eigen opslag, geen verbinding met Supabase), dus testen raakt nooit de echte gegevens.
+  Bovenin staat een balk om te wisselen tussen bedrijfsmanager en medewerker.
+- In de live app ziet alleen een bèta-tester de knop **Bèta-versie** in het menu (lijst in `js/beta.js`, als SHA-256 van het e-mailadres).
+- Werkwijze: wijzigingen eerst naar `beta`; pas na akkoord samenvoegen met `main`.

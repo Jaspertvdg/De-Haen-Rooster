@@ -312,6 +312,15 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--red); outli
 .install-help p { margin: 8px 0; }
 .switch-row small { font-weight: 400; }
 
+/* ---------- Bèta-omgeving ---------- */
+.beta-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 16px; background: var(--t-warn-bg, #FFF1C2); color: var(--t-warn-fg, #5E4500); font-size: 13px; }
+.beta-text { display: flex; flex-direction: column; line-height: 1.3; }
+.beta-text strong { font-size: 14px; }
+.beta-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.beta-roles { background: rgba(0, 0, 0, .08); }
+.beta-roles button { color: inherit; }
+.beta-live { color: inherit; font-weight: 700; white-space: nowrap; }
+
 /* ---------- Volgorde van verzoeken om vrij ---------- */
 .rank-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 8px 0 4px; }
 .rank-day { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); border-radius: 999px; padding: 2px 3px 2px 10px; font-size: 13px; }

@@ -1,0 +1,59 @@
+# Publiceert de website op GitHub Pages:
+#   - branch "main" → de live app op de hoofdlink
+#   - branch "beta" → de bèta op <hoofdlink>/beta/ (testomgeving met demodata)
+# Een push naar "beta" verandert dus alleen /beta/; de live app verandert alleen bij een push naar "main".
+# Eenmalig nodig: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Pages
+
+on:
+  push:
+    branches: [main, beta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Live app (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: site
+
+      - name: Bèta (beta), als die branch bestaat
+        id: beta
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: beta
+          path: beta-src
+
+      - name: Site samenstellen
+        run: |
+          rm -rf site/.git site/.github site/beta
+          if [ -f beta-src/index.html ]; then
+            rm -rf beta-src/.git beta-src/.github
+            mv beta-src site/beta
+          else
+            echo "Geen branch 'beta': alleen de live app wordt gepubliceerd."
+          fi
+          touch site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

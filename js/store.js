@@ -9,10 +9,12 @@ import { uid, fmtLong, fmtDateRanges, overlaps, toMin, fromMin, span, netMinutes
 import { ST, SWAP, WORK_TYPES } from './constants.js';
 import { seed, SEED_VERSION } from './seed.js';
 import * as config from './config.js';
+import { IS_BETA } from './beta.js';
 
-const KEY = 'dehaen.rooster.v1';
-const SKEY = 'dehaen.rooster.sessie';
-const REMOTE = !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
+// De bèta (…/beta/) draait altijd met demodata en eigen opslagsleutels, los van de live gegevens.
+const KEY = IS_BETA ? 'dehaen.beta.rooster.v1' : 'dehaen.rooster.v1';
+const SKEY = IS_BETA ? 'dehaen.beta.rooster.sessie' : 'dehaen.rooster.sessie';
+const REMOTE = !IS_BETA && !!(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
 export const isRemote = () => REMOTE;
 const emptyDb = () => ({ version: 0, settings: { autoApproveHours: true }, users: [], recurring: [], skips: [], ranks: [], dayRequests: [], shifts: [], unavailability: [], swaps: [], entries: [], notifications: [] });
 let db = emptyDb();
