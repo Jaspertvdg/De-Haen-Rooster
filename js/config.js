@@ -10,4 +10,4 @@ export const SUPABASE_ANON_KEY = 'sb_publishable_ifdUUxCgExZq2lFkmR2ycg_v1B9Oi7u
 // secret (VAPID_PRIVATE_KEY) bij de Edge Function "send-push" in Supabase en mag nergens in de code staan.
 // Nog leeg: maak een eigen sleutelpaar met `npx web-push generate-vapid-keys`, zet de PUBLIEKE sleutel hier en de
 // privésleutel als secret in Supabase. Zolang dit leeg is, staan pushmeldingen uit en blijft de rest gewoon werken.
-export const VAPID_PUBLIC_KEY = '';
+export const VAPID_PUBLIC_KEY = 'BLH2PTIcfxnoLI4H0SwU6IkViA4jFhJe2SLKVxan8g32hiJiBgPxeklRp-pIH_42oXCwjyPZPooS1ahs1lNYlT4';
