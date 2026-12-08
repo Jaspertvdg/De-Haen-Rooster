@@ -237,6 +237,31 @@ export async function pushStatus() {
 export async function enablePush() { await remote.enablePush(config.VAPID_PUBLIC_KEY); }
 export async function disablePush() { await remote.disablePush(); }
 
+// ---------- Meldingsvoorkeuren en werkherinnering ----------
+/** Standaard (niets ingesteld): alle meldingen aan, werkherinnering op de dag zelf om 09:00. */
+export const DEFAULT_PREFS = Object.freeze({
+  rooster: true, ruilen: true, beschikbaarheid: true, uren: true, goedkeuringen: true,
+  herinnering: true, herinneringWanneer: 'dag', herinneringTijd: '09:00', herinneringUren: 1,
+});
+/** { available, prefs } – available is false als de database de voorkeuren nog niet kent (migratie 009). */
+export async function notificationPrefs() {
+  const u = me();
+  if (!u) return { available: false, prefs: { ...DEFAULT_PREFS } };
+  if (REMOTE) {
+    const r = await remote.getPrefs(u.id);
+    return r ? { available: true, prefs: { ...DEFAULT_PREFS, ...r } } : { available: false, prefs: { ...DEFAULT_PREFS } };
+  }
+  return { available: true, prefs: { ...DEFAULT_PREFS, ...(db.prefs?.[u.id] || {}) } };
+}
+export async function saveNotificationPrefs(prefs) {
+  const u = me();
+  if (!u) return;
+  const clean = Object.fromEntries(Object.keys(DEFAULT_PREFS).map((k) => [k, prefs[k] ?? DEFAULT_PREFS[k]]));
+  if (REMOTE) { await remote.savePrefs(u.id, clean); return; }
+  db.prefs = { ...(db.prefs || {}), [u.id]: clean };
+  commit();
+}
+
 // ---------- Meldingen ----------
 function notify(userId, text, link = '') {
   if (!userId || userId === me()?.id) return;

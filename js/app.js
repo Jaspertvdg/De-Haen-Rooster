@@ -15,8 +15,10 @@ import approvals from './views/approvals.js';
 import employees from './views/employees.js';
 import notifications from './views/notifications.js';
 import vast from './views/vast.js';
+import settings from './views/settings.js';
+import { applyTheme } from './theme.js';
 
-const VIEWS = Object.fromEntries([mine, roster, availability, swaps, hours, approvals, employees, notifications, vast].map((v) => [v.id, v]));
+const VIEWS = Object.fromEntries([mine, roster, availability, swaps, hours, approvals, employees, notifications, vast, settings].map((v) => [v.id, v]));
 const MENU = [
   { id: 'diensten', label: 'Mijn diensten', icon: 'list' },
   { id: 'rooster', label: 'Rooster', icon: 'calendar' },
@@ -26,6 +28,7 @@ const MENU = [
   { id: 'vast', label: 'Vaste diensten', icon: 'repeat', manager: true, needs: 'recurring' },
   { id: 'goedkeuringen', label: 'Goedkeuringen', icon: 'inbox', manager: true },
   { id: 'medewerkers', label: 'Medewerkers', icon: 'users', manager: true },
+  { id: 'instellingen', label: 'Instellingen', icon: 'settings' },
 ];
 const MANAGER_ONLY = new Set(['goedkeuringen', 'medewerkers', 'vast']);
 const $root = document.getElementById('root');
@@ -293,6 +296,9 @@ window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && store.me()) { await store.refresh(); renderView(); } });
 document.addEventListener('install-available', () => renderView());
 document.addEventListener('push-state', () => renderView());
+document.addEventListener('app-refresh', () => renderView());
+// Weergave "Automatisch": statusbalk mee laten wisselen als het toestel van licht naar donker gaat
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
 
 // ---------- Wachtwoord wijzigen (Supabase) ----------
 function openPasswordForm() {
@@ -321,6 +327,7 @@ function renderFatal(e) {
 }
 
 (async function boot() {
+  applyTheme();
   try { await store.init(); } catch (e) { renderFatal(e); return; }
   if (IS_BETA) {
     document.documentElement.classList.add('is-beta');

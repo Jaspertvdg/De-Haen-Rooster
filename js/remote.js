@@ -294,6 +294,28 @@ export async function createRemote({ SUPABASE_URL, SUPABASE_ANON_KEY }) {
       if (error) throw new Error(niceError(error));
       return Number(data) || 0;
     },
+    /** Meldingsvoorkeuren van de gebruiker ({} = nog niets ingesteld), of null als de tabel nog niet bestaat (migratie 009). */
+    async getPrefs(userId) {
+      const { data, error } = await client.from('notification_prefs').select('*').eq('user_id', userId).maybeSingle();
+      if (error) { if (MISSING.test(error.message || '')) return null; throw new Error(niceError(error)); }
+      if (!data) return {};
+      return {
+        rooster: data.rooster, ruilen: data.ruilen, beschikbaarheid: data.beschikbaarheid, uren: data.uren, goedkeuringen: data.goedkeuringen,
+        herinnering: data.herinnering, herinneringWanneer: data.herinnering_wanneer,
+        herinneringTijd: String(data.herinnering_tijd || '09:00').slice(0, 5), herinneringUren: data.herinnering_uren,
+      };
+    },
+    async savePrefs(userId, p) {
+      const row = {
+        rooster: p.rooster, ruilen: p.ruilen, beschikbaarheid: p.beschikbaarheid, uren: p.uren, goedkeuringen: p.goedkeuringen,
+        herinnering: p.herinnering, herinnering_wanneer: p.herinneringWanneer, herinnering_tijd: p.herinneringTijd, herinnering_uren: p.herinneringUren,
+        updated_at: new Date().toISOString(),
+      };
+      // Eerst bijwerken; bestaat er nog geen rij, dan invoegen (geen upsert, i.v.m. RLS).
+      const { data, error } = await client.from('notification_prefs').update(row).eq('user_id', userId).select('user_id');
+      if (error) throw new Error(niceError(error));
+      if (!data || !data.length) must(await client.from('notification_prefs').insert([{ user_id: userId, ...row }]));
+    },
     /** Laat de Edge Function "send-push" de nieuwe meldingen als pushbericht versturen. */
     async sendPush() { await client.functions.invoke('send-push', { body: {} }); },
 

@@ -8,6 +8,10 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F4F2EE" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141312" media="(prefers-color-scheme: dark)">
+  <script>
+    // Gekozen weergave (Instellingen) meteen toepassen, vóór de app laadt. Zie js/theme.js.
+    try { var t = localStorage.getItem('dehaen.weergave'); if (t === 'licht' || t === 'donker') document.documentElement.dataset.theme = t === 'donker' ? 'dark' : 'light'; } catch (e) { /* */ }
+  </script>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">

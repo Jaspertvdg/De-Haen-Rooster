@@ -40,9 +40,44 @@
   --t-agenda-bg: #FFF8DC;
   color-scheme: light;
 }
-/* Donkere modus: volgt de instelling van de telefoon of computer */
+/* Donkere modus: "Automatisch" volgt de telefoon of computer; in Instellingen kun je ook vast Licht of Donker kiezen
+   (data-theme op <html>, zie js/theme.js). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --red: #E8121F;
+  --red-dark: #FF7A80;
+  --red-tint: #3A1C1E;
+  --red-press: #C00E1A;
+  --raised: #403D39;
+  --ink: #F4F2EE;
+  --dark: #F4F2EE;
+  --grey: #A29F99;
+  --bg: #141312;
+  --card: #211F1D;
+  --text: #F4F2EE;
+  --muted: #A29F99;
+  --line: #353330;
+  --fill: #2D2B28;
+  --on-ink: #141312;
+  --card-soft: rgba(255, 255, 255, .05);
+  --hover: #282624;
+  --input-line: #3E3B37;
+  --switch-off: #4A4743;
+  --we: #1C1B19;
+  --t-warn-bg: #3A3016; --t-warn-fg: #F3D27A;
+  --t-ok-bg: #173323;   --t-ok-fg: #8FD8A5;
+  --t-no-bg: #3D1C1F;   --t-no-fg: #FF9EA3;
+  --t-info-bg: #1B2A40; --t-info-fg: #A9C4EE;
+  --t-agenda-bg: #33301F;
+}
+:root[data-theme="dark"] .switch::after { background: #F4F2EE; }
+:root[data-theme="dark"] .switch:checked::after { background: var(--on-ink); }
+:root[data-theme="dark"] .scrim, :root[data-theme="dark"] .modal-backdrop { background: rgba(0, 0, 0, .6); }
+:root[data-theme="dark"] .m-cell.other .m-num { color: #6B6862; }
+:root[data-theme="dark"] .banner.warn .banner-ico { color: #F3D27A; }
+:root[data-theme="dark"] .mx-add:hover, :root[data-theme="dark"] .mx-add:focus-visible { background: rgba(232, 18, 31, .14); }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --red: #E8121F;
     --red-dark: #FF7A80;
@@ -70,13 +105,14 @@
     --t-info-bg: #1B2A40; --t-info-fg: #A9C4EE;
     --t-agenda-bg: #33301F;
   }
-  .switch::after { background: #F4F2EE; }
-  .switch:checked::after { background: var(--on-ink); }
-  .scrim, .modal-backdrop { background: rgba(0, 0, 0, .6); }
-  .m-cell.other .m-num { color: #6B6862; }
-  .banner.warn .banner-ico { color: #F3D27A; }
-  .mx-add:hover, .mx-add:focus-visible { background: rgba(232, 18, 31, .14); }
+  :root:not([data-theme="light"]) .switch::after { background: #F4F2EE; }
+  :root:not([data-theme="light"]) .switch:checked::after { background: var(--on-ink); }
+  :root:not([data-theme="light"]) .scrim, :root:not([data-theme="light"]) .modal-backdrop { background: rgba(0, 0, 0, .6); }
+  :root:not([data-theme="light"]) .m-cell.other .m-num { color: #6B6862; }
+  :root:not([data-theme="light"]) .banner.warn .banner-ico { color: #F3D27A; }
+  :root:not([data-theme="light"]) .mx-add:hover, :root:not([data-theme="light"]) .mx-add:focus-visible { background: rgba(232, 18, 31, .14); }
 }
+
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 html.modal-open, html.nav-lock { overflow: hidden; }
@@ -371,6 +407,22 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--ink)
 .install-help ol { padding-left: 22px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
 .install-help p { margin: 8px 0; }
 .switch-row small { font-weight: 400; }
+
+/* ---------- Instellingen ---------- */
+.set-sec { margin-bottom: 28px; }
+.set-h { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 4px 4px 10px; }
+.set-note { font-size: 13px; color: var(--muted); margin: 8px 4px 10px; }
+.set-list { padding: 2px 18px; }
+.set-row { margin: 0; min-height: 62px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.set-row:last-child { border-bottom: 0; }
+.switch-row.set-row > span { display: flex; flex-direction: column; gap: 1px; font-weight: 600; }
+.set-row small { font-weight: 400; font-size: 13px; color: var(--muted); }
+.set-when { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 12px 0 16px; }
+@media (min-width: 480px) { .set-when { grid-template-columns: 1.3fr 1fr; } }
+.set-when .field { margin: 0; }
+.set-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.switch:disabled { opacity: .45; cursor: default; }
+.set-sec .banner, .set-sec .alert { margin-top: 0; }
 
 /* ---------- Bèta-omgeving ---------- */
 .beta-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 16px; background: var(--t-warn-bg, #FFF1C2); color: var(--t-warn-fg, #5E4500); font-size: 13px; }
