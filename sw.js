@@ -1,8 +1,11 @@
 // Service worker: app-shell offline beschikbaar. Verhoog CACHE bij elke release.
-const CACHE = 'rooster-de-haen-beta-3';
+const CACHE = 'rooster-de-haen-beta-4';
+// Live app en bèta delen dezelfde website: elke versie ruimt alleen zijn eigen oude caches op.
+const PREFIX = CACHE.replace(/\d+$/, '');
+const BETA_PATH = new URL('./beta/', self.registration.scope).pathname;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/store.js', 'js/remote.js', 'js/config.js', 'js/install.js', 'js/pushui.js', 'vendor/supabase.js', 'js/seed.js', 'js/util.js', 'js/ui.js', 'js/constants.js',
+  'js/app.js', 'js/beta.js', 'js/store.js', 'js/remote.js', 'js/config.js', 'js/install.js', 'js/pushui.js', 'vendor/supabase.js', 'js/seed.js', 'js/util.js', 'js/ui.js', 'js/constants.js',
   'js/views/mine.js', 'js/views/roster.js', 'js/views/shiftform.js', 'js/views/shiftdetail.js', 'js/views/availability.js',
   'js/views/swaps.js', 'js/views/hours.js', 'js/views/approvals.js', 'js/views/employees.js', 'js/views/notifications.js', 'js/views/vast.js',
   'assets/logo.png', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/icon-maskable-512.png', 'assets/apple-touch-icon.png', 'assets/favicon.png',
@@ -12,12 +15,14 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Netwerk eerst (altijd de nieuwste versie), terugvallen op de cache als je offline bent.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.startsWith(BETA_PATH)) return; // de bèta heeft een eigen service worker
   e.respondWith(
     fetch(req).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }

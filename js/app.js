@@ -4,6 +4,7 @@ import { esc } from './util.js';
 import { icon, toast, closeAllModals, openModal, field } from './ui.js';
 import { install, dismissInstallBanner, isStandalone } from './install.js';
 import { refreshPushState, pushHandlers, pushCardHtml } from './pushui.js';
+import { IS_BETA, BETA_ROLES, BETA_PASSWORD, isTester, betaUrl, liveUrl } from './beta.js';
 import { openShiftDetail } from './views/shiftdetail.js';
 import mine from './views/mine.js';
 import roster from './views/roster.js';
@@ -168,6 +169,7 @@ function drawShell(me) {
   shellFor = me.id;
   lastUnread = store.unreadCount(me.id);
   const items = MENU.filter((m) => (!m.manager || store.isManager(me)) && (m.needs !== 'recurring' || store.recurringSupported()));
+  if (!IS_BETA) isTester(me).then((ok) => { const b = document.getElementById('beta-link'); if (b && shellFor === me.id) b.hidden = !ok; });
   $root.innerHTML = `<div class="shell">
     <div class="scrim" data-action="nav-close"></div>
     <nav class="drawer" id="drawer" aria-label="Hoofdmenu">
@@ -178,6 +180,7 @@ function drawShell(me) {
       <ul>${items.map((m) => `<li><a href="#/${m.id}" data-nav="${m.id}">${icon(m.icon, 22)}<span>${m.label}</span><span class="badge" data-badge="${m.id}" hidden></span></a></li>`).join('')}</ul>
       <div class="drawer-foot">
         ${isStandalone() ? '' : `<button class="drawer-link" data-action="install">${icon('plus', 22)}<span>App installeren</span></button>`}
+        <button class="drawer-link" data-action="open-beta" id="beta-link" hidden>${icon('flask', 22)}<span>Bèta-versie</span></button>
         ${store.isRemote() ? `<button class="drawer-link" data-action="password">${icon('ban', 22)}<span>Wachtwoord wijzigen</span></button>` : ''}
         <button class="drawer-link" data-action="logout">${icon('logout', 22)}<span>Uitloggen</span></button>
       </div>
@@ -192,7 +195,20 @@ function drawShell(me) {
         <div class="tb-right"><span id="tb-actions" class="tb-actions"></span>
           <a class="icon-btn" href="#/meldingen" aria-label="Meldingen" id="bell">${icon('bell')}<span class="badge" id="bell-badge" hidden></span></a></div>
       </header>
+      ${IS_BETA ? betaBar(me) : ''}
       <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>`;
+}
+
+// Bèta: balk om te wisselen tussen bedrijfsmanager en medewerker (demo-accounts), en terug naar de live app.
+function betaBar(me) {
+  const cur = store.isManager(me) ? 'manager' : 'medewerker';
+  return `<div class="beta-bar" role="region" aria-label="Bèta-omgeving">
+    <div class="beta-text"><strong>Bèta</strong><span>Testomgeving met demodata, niets gaat live</span></div>
+    <div class="beta-tools">
+      <div class="seg seg-sm beta-roles" role="group" aria-label="Bekijk als">${BETA_ROLES.map((r) => `<button type="button" data-action="beta-role" data-role="${r.key}" class="${r.key === cur ? 'active' : ''}" aria-pressed="${r.key === cur}">${r.label}</button>`).join('')}</div>
+      <a class="beta-live" href="${esc(liveUrl())}">Naar live app</a>
     </div>
   </div>`;
 }
@@ -212,7 +228,7 @@ function renderView(first = false) {
   const me = store.me();
   if (!me || !current) return;
   const view = VIEWS[current.id];
-  document.title = `${view.title} – Rooster De Haen`;
+  document.title = `${IS_BETA ? 'Bèta · ' : ''}${view.title} – Rooster De Haen`;
   document.getElementById('tb-title').textContent = view.title;
   document.getElementById('tb-actions').innerHTML = view.actions(me);
   const el = document.getElementById('view');
@@ -239,6 +255,15 @@ const globalHandlers = {
   // Volledig opnieuw laden zodat er niets (tabs, formulieren) van de vorige gebruiker overblijft.
   async logout() { await store.logout(); closeAllModals(); history.replaceState(null, '', location.pathname); location.reload(); },
   password() { setNav(false); openPasswordForm(); },
+  'open-beta': () => { location.href = betaUrl(); },
+  async 'beta-role'(el) {
+    const role = BETA_ROLES.find((r) => r.key === el.dataset.role);
+    if (!role || !IS_BETA) return;
+    await store.logout();
+    await store.login(role.email, BETA_PASSWORD);
+    history.replaceState(null, '', '#/diensten');
+    location.reload();
+  },
   'open-shift': (el) => openShiftDetail(el.dataset.id),
   install: () => install(),
   'install-dismiss': () => dismissInstallBanner(),
@@ -297,6 +322,11 @@ function renderFatal(e) {
 
 (async function boot() {
   try { await store.init(); } catch (e) { renderFatal(e); return; }
+  if (IS_BETA) {
+    document.documentElement.classList.add('is-beta');
+    // In de bèta meteen inloggen met het demo-account van de bedrijfsmanager.
+    if (!store.me()) await store.login(BETA_ROLES[0].email, BETA_PASSWORD);
+  }
   store.onError((msg) => toast(`Opslaan mislukt: ${msg}`, 'error'));
   store.subscribe(() => {
     const me = store.me();
