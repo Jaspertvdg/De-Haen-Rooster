@@ -1,5 +1,7 @@
-// Service worker: app-shell offline beschikbaar. Verhoog CACHE bij elke release.
-const CACHE = 'rooster-de-haen-beta-5';
+// Service worker: app-shell offline beschikbaar. Verhoog VERSION bij elke release.
+// Hetzelfde bestand draait live en in de bèta (/beta/); elk krijgt een eigen cachenaam.
+const VERSION = 17;
+const CACHE = (/\/beta\/$/.test(self.registration.scope) ? 'rooster-de-haen-beta-' : 'rooster-de-haen-v') + VERSION;
 // Live app en bèta delen dezelfde website: elke versie ruimt alleen zijn eigen oude caches op.
 const PREFIX = CACHE.replace(/\d+$/, '');
 const BETA_PATH = new URL('./beta/', self.registration.scope).pathname;

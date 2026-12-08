@@ -61,6 +61,8 @@ jobs:
           if [ -f beta-src/index.html ]; then
             rm -rf beta-src/.git beta-src/.github
             mv beta-src site/beta
+            # Op het beginscherm herkenbaar als bèta
+            sed -i -e 's/"name": "Rooster De Haen"/"name": "Rooster De Haen (bèta)"/' -e 's/"short_name": "Rooster"/"short_name": "Rooster bèta"/' site/beta/manifest.webmanifest
           else
             echo "Geen branch 'beta': alleen de live app wordt gepubliceerd."
           fi

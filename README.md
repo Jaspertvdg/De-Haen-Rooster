@@ -121,6 +121,7 @@ assets/                     logo + app-iconen
 - **Tot sluit**: de manager kan bij een dienst "Tot sluit" kiezen in plaats van een eindtijd ("17:00 - sluit"). De medewerker vult daarna zelf de eindtijd in bij de uren; die gaat altijd ter goedkeuring naar de manager.
 - **Ruilen**: Aangeboden → Geaccepteerd door collega → Goedgekeurd/Afgewezen. Het rooster wordt pas bij goedkeuring door de manager aangepast.
 - **Waarschuwing**: een manager die iemand inroostert op een (goedgekeurde) onbeschikbare dag of tijd krijgt een waarschuwing en kan bewust doorgaan.
+- **Instellingen** (menu → Instellingen): weergave Automatisch/Licht/Donker (per toestel), per soort pushmelding aan/uit (rooster, ruilen, beschikbaarheid, uren; manager ook goedkeuringen) en de **werkherinnering**: op de dag zelf of de dag ervoor op een gekozen tijd, of een aantal uur voor de dienst. Niets ingesteld = alle meldingen en een herinnering op de dag zelf om 09:00. Vereist migratie 009 (zet ook pg_cron aan, die elke 5 minuten herinneringen klaarzet) en de nieuwste `send-push`, gedeployed met `--no-verify-jwt`; zonder migratie werkt alleen de weergavekeuze.
 - De hint "Je kan het rooster tot maximaal 2 uur" staat onder elk type in "Nieuwe dienst"; de regel wordt (nog) niet afgedwongen, omdat niet vaststaat wat er precies mee bedoeld wordt.
 
 ## Bèta-omgeving
@@ -129,5 +130,6 @@ assets/                     logo + app-iconen
   Eenmalig instellen: GitHub → Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 - De bèta draait altijd met demodata in de eigen browser (eigen opslag, geen verbinding met Supabase), dus testen raakt nooit de echte gegevens.
   Bovenin staat een balk om te wisselen tussen bedrijfsmanager en medewerker.
-- In de live app ziet alleen een bèta-tester de knop **Bèta-versie** in het menu (lijst in `js/beta.js`, als SHA-256 van het e-mailadres).
+- In de live app ziet alleen een bèta-tester de knop **Bèta-versie** in het menu (lijst in `js/beta.js`, als SHA-256 van het e-mailadres in kleine letters; uitrekenen met `printf '%s' 'naam@voorbeeld.nl' | sha256sum`).
 - Werkwijze: wijzigingen eerst naar `beta`; pas na akkoord samenvoegen met `main`.
+  Dezelfde bestanden draaien live en in de bèta: de service worker kiest zelf een eigen cachenaam en de workflow zet "(bèta)" in de naam van de bèta-app. Verhoog bij een release `VERSION` in `sw.js`.

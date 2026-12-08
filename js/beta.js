@@ -9,6 +9,7 @@
 // in kleine letters (bijv. `printf '%s' 'naam@voorbeeld.nl' | sha256sum`) en zet die in de lijst.
 const TESTERS = new Set([
   '14def0ccecafe4c587c2ba8504029e91a67941e37808e8502604b16732b17fc7',
+  'cdad064893c8db22b6eacde78cc391f8c0edf7199cf73f9aec55e7e4f2f3c1dd',
 ]);
 
 /** True als deze pagina de bèta is (pad eindigt op /beta/). */
