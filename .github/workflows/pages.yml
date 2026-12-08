@@ -3,6 +3,7 @@
 #   - branch "beta" → de bèta op <hoofdlink>/beta/ (testomgeving met demodata)
 # Een push naar "beta" verandert dus alleen /beta/; de live app verandert alleen bij een push naar "main".
 # Eenmalig nodig: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# Handmatig starten (Actions → Pages → Run workflow) kan vanaf main; beide branches worden altijd meegenomen.
 name: Pages
 
 on:
@@ -12,16 +13,30 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
-  deploy:
+  # GitHub laat standaard alleen vanaf main naar Pages publiceren. Een push naar beta start daarom
+  # deze workflow opnieuw vanaf main; die publiceert dan live (main) + de nieuwste bèta (beta).
+  vanaf-beta:
+    if: github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
